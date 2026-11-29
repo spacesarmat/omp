@@ -55,6 +55,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # to start ci.yml and desktop.yml on the PR branch: pushes and PRs made with GITHUB_TOKEN do not trigger other workflows
+      actions: write
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
