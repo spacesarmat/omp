@@ -133,5 +133,6 @@
     <com.spacesarmat.omp.RatingStarsView
         android:id="@+id/yandex_rating"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 </com.yandex.mobile.ads.nativeads.NativeAdView>

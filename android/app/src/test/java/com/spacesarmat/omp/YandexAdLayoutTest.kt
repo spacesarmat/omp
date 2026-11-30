@@ -54,5 +54,10 @@ class YandexAdLayoutTest {
         for (file in cards) {
             assertTrue("${file.name}: no rating view", file.readText().contains("com.spacesarmat.omp.RatingStarsView"))
         }
+        // A row ad has no space for stars, so its rating slot stays gone even when the SDK fills it in.
+        val row = layouts.first { it.name == "yandex_native_row.xml" }.readText()
+        val ratingSlot = Regex("<com\\.spacesarmat\\.omp\\.RatingStarsView[\\s\\S]*?/>").find(row)
+        assertTrue("row layout: rating slot missing", ratingSlot != null)
+        assertTrue("row layout: rating slot must stay gone", ratingSlot!!.value.contains("android:visibility=\"gone\""))
     }
 }
