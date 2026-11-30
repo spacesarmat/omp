@@ -130,9 +130,19 @@ if (dirty || hasBranch) {
   // the branch, the way the TorrServer and 2160 Player updates do.
   try {
     run('gh', ['workflow', 'run', 'ci.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch], { stdio: 'inherit' });
-    run('gh', ['workflow', 'run', 'desktop.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch, '-f', 'publish=false', '-f', 'smoke_only=true'], { stdio: 'inherit' });
   } catch {
     console.log(`::warning::Could not start CI for ${branch}. Run CI, Desktop, then merge by hand.`);
+  }
+  try {
+    run('gh', ['workflow', 'run', 'desktop.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch, '-f', 'publish=false', '-f', 'smoke_only=true'], { stdio: 'inherit' });
+  } catch {
+    // A branch saved before smoke_only exists runs the desktop.yml of its own ref, which
+    // does not declare that input. Fall back to a plain smoke-plus-package run.
+    try {
+      run('gh', ['workflow', 'run', 'desktop.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch, '-f', 'publish=false'], { stdio: 'inherit' });
+    } catch {
+      console.log(`::warning::Could not start Desktop checks for ${branch}. Run Desktop, then merge by hand.`);
+    }
   }
 }
 out('desktop', 'true');
