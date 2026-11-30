@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+// @ts-ignore node builtin, no @types/node in this project
 import { readFileSync } from 'node:fs';
 import { hideBootScreen } from '../src/bootScreen';
 
@@ -18,7 +19,7 @@ describe('phone boot screen', () => {
   });
 
   it('loads the web fonts without blocking the first paint', () => {
-    const tag = html.split('\n').find((l) => l.includes('fonts.googleapis.com/css2')) || '';
+    const tag = html.split('\n').find((l: string) => l.includes('fonts.googleapis.com/css2')) || '';
     expect(tag).toContain('media="print"');
     expect(tag).toContain('onload="this.media=\'all\'"');
   });
