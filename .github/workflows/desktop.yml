@@ -19,6 +19,11 @@ on:
         required: true
         default: false
         type: boolean
+      smoke_only:
+        description: Run only the smoke matrix, skip the packaging jobs
+        required: false
+        default: false
+        type: boolean
 
 # Cancel a superseded pull request. Push to main, tags and workflow_dispatch keep running.
 concurrency:
@@ -180,10 +185,11 @@ jobs:
         run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
 
 
-  # NSIS on push to main, version tags, and workflow_dispatch. Pull requests stop after smoke.
+  # NSIS on push to main, version tags, and workflow_dispatch. Pull requests and smoke_only
+  # dispatches stop after smoke.
   package-windows:
     needs: smoke
-    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' && github.event.inputs.smoke_only != 'true' }}
     runs-on: windows-latest
     permissions:
       contents: write
@@ -332,7 +338,7 @@ jobs:
 
   package-macos:
     needs: smoke
-    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' && github.event.inputs.smoke_only != 'true' }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -456,7 +462,7 @@ jobs:
 
   package-linux:
     needs: smoke
-    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' && github.event.inputs.smoke_only != 'true' }}
     runs-on: ubuntu-latest
     # Apt steps fail at 10 minutes. 60 leaves room for a cold AppImage and deb build.
     timeout-minutes: 60
