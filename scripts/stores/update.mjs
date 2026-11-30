@@ -126,11 +126,11 @@ if (dirty || hasBranch) {
     run('gh', ['pr', 'create', '--base', 'main', '--head', branch, '--title', `chore(stores): манифесты ${parsed.tag}`, '--body-file', bodyPath], { stdio: 'inherit' });
   }
   // Pushes and PRs made with GITHUB_TOKEN start no workflows, so the store PR would sit
-  // without checks and never become mergeable. Start CI and the desktop smoke matrix on the
-  // branch, the way the TorrServer and 2160 Player updates do.
+  // without checks and never become mergeable. Start CI and the desktop smoke matrix only on
+  // the branch, the way the TorrServer and 2160 Player updates do.
   try {
     run('gh', ['workflow', 'run', 'ci.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch], { stdio: 'inherit' });
-    run('gh', ['workflow', 'run', 'desktop.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch, '-f', 'publish=false'], { stdio: 'inherit' });
+    run('gh', ['workflow', 'run', 'desktop.yml', '--repo', process.env.GITHUB_REPOSITORY, '--ref', branch, '-f', 'publish=false', '-f', 'smoke_only=true'], { stdio: 'inherit' });
   } catch {
     console.log(`::warning::Could not start CI for ${branch}. Run CI, Desktop, then merge by hand.`);
   }
