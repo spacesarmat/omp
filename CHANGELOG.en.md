@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [phone] An ad card no longer crashes the phone app: our own view draws the rating stars, the ad markup cannot hold them
+
 ## 0.30.5-beta.1
 
 - [phone] "Sync now" in the "OMP account" section is its own row now, as wide and as tall as the rows next to it: it used to sit inside a grey row and left a blank gap on its right

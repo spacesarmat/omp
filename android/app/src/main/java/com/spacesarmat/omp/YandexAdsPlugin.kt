@@ -52,7 +52,14 @@ class YandexAdsPlugin : Plugin() {
                         override fun onAdLoaded(nativeAd: NativeAd) {
                             act.runOnUiThread {
                             val layout = if (row) R.layout.yandex_native_row else R.layout.yandex_native_card
-                            val root = act.layoutInflater.inflate(layout, null) as NativeAdView
+                            // A bad tag in an ad layout is an inflation crash, so the page keeps its own banner instead.
+                            val root = try {
+                                act.layoutInflater.inflate(layout, null) as NativeAdView
+                            } catch (e: Exception) {
+                                drop(slotId)
+                                call.reject("inflate:" + e.javaClass.simpleName)
+                                return@runOnUiThread
+                            }
                             if (!bind(nativeAd, root)) {
                                 drop(slotId)
                                 call.reject("bind")
@@ -194,6 +201,8 @@ class YandexAdsPlugin : Plugin() {
     }
 
     private fun bind(ad: NativeAd, root: NativeAdView): Boolean {
+        // The SDK takes a View that also implements its Rating contract; our own star view is that View.
+        val stars = root.findViewById<RatingStarsView>(R.id.yandex_rating)
         val binder = NativeAdViewBinder.Builder(root)
             .setAgeView(root.findViewById(R.id.yandex_age))
             .setBodyView(root.findViewById(R.id.yandex_body))
@@ -204,7 +213,7 @@ class YandexAdsPlugin : Plugin() {
             .setIconView(root.findViewById(R.id.yandex_icon))
             .setMediaView(root.findViewById(R.id.yandex_media))
             .setPriceView(root.findViewById(R.id.yandex_price))
-            .setRatingView(root.findViewById(R.id.yandex_rating))
+            .setRatingView(stars)
             .setReviewCountView(root.findViewById(R.id.yandex_reviews))
             .setSponsoredView(root.findViewById(R.id.yandex_sponsored))
             .setTitleView(root.findViewById(R.id.yandex_title))
