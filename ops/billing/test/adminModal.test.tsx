@@ -450,6 +450,53 @@ describe('admin modal', () => {
     expect(dialog.textContent).not.toContain('Ни один девайс не привязан');
   });
 
+  it('does not break the window when the log ends on a surrogate at the cut', async () => {
+    const group = { id: 'g4', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Лог с эмодзи', regression: false };
+    // 5999 plain characters and then a full emoji: a naive slice(0, 6000) leaves half of it behind,
+    // and encodeURIComponent of a half pair throws during the render of the issue link.
+    const longLog = 'a'.repeat(6999) + String.fromCharCode(0x1f600) + String.fromCharCode(0xd83d);
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => longLog });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'aa', kind: 'error', full: true }], platforms: [], versions: group.versions, devices: 1, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'Сбой OMP' }));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    const href = Array.from(dialog.querySelectorAll('a'))
+      .map((a) => a.getAttribute('href') || '')
+      .find((h) => h.indexOf('https://github.com/spacesarmat/omp/issues/new') === 0);
+    expect(href).toBeTruthy();
+    expect(decodeURIComponent(href as string)).toContain('начало журнала');
+  });
+
+  it('shows the error row when the server answers the case list with ok false', async () => {
+    const group = { id: 'g5', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Сервер отказал', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: false, error: 'read_only' }));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain('Не удалось загрузить случаи группы');
+    expect(Array.from(dialog.querySelectorAll('button')).some((b) => b.textContent === 'Повторить')).toBe(true);
+  });
+
   it('does not reopen the source check after close when a second reply lands', async () => {
     const pending: ((body: unknown) => void)[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL) => {

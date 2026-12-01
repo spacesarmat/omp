@@ -87,8 +87,18 @@ function issueUrl(title: string, body: string) {
  */
 const ISSUE_LOG_CAP = 6000;
 
+/**
+ * A saved log is up to 20 000 characters, and encodeURIComponent turns Cyrillic into six bytes per
+ * character, so the whole journal would not survive GitHub's own URL limit. The full text stays one
+ * button away, the link only carries the head.
+ *
+ * Whole code points only, and no lone surrogate: a naive slice at 6000 can cut an emoji in half, and
+ * encodeURIComponent throws URIError on a half pair, which would break the render of this very window.
+ * A lone half can also arrive inside a saved log on its own.
+ */
 function issueBody(draft: string, log: string) {
-  const text = log.length > ISSUE_LOG_CAP ? log.slice(0, ISSUE_LOG_CAP) + '\n... начало журнала, целиком он под кнопкой «Копировать лог»' : log;
+  const clean = Array.from(log).filter((c) => !(c.length === 1 && c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) <= 0xdfff));
+  const text = clean.length > ISSUE_LOG_CAP ? clean.slice(0, ISSUE_LOG_CAP).join('') + '\n... начало журнала, целиком он под кнопкой «Копировать лог»' : clean.join('');
   return draft + '\n\n' + text;
 }
 
@@ -273,6 +283,12 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
     void api<Detail>('/admin/api/crashes/reports?id=' + encodeURIComponent(group.id)).then(
       (d) => {
         if (!alive) return;
+        // api() resolves on any HTTP status, so a 503 with a JSON body lands here as a success.
+        if (d.ok === false) {
+          setFailed(true);
+          void loadReport('');
+          return;
+        }
         setDetail(d);
         void loadReport(d.occurrences && d.occurrences.length ? d.occurrences[0].id : '');
       },
