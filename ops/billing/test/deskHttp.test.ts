@@ -234,6 +234,32 @@ describe('desk http', () => {
     // A report id nobody knows about must still give the stack the group kept, not an empty window.
     const stale = await call(app, 'GET', '/admin/api/crashes/log?id=' + boom.id + '&reportId=gone', { cookie });
     expect(stale.body).toContain('at a');
+    // And it must say the stack belongs to the group, not to the case that was picked.
+    expect(stale.body).toContain('сохранённый стек группы');
+
+    // An hour older than the day window drops out when reading, not only at the next crash of that group.
+    const HOUR = 60 * 60 * 1000;
+    const nowMs = Date.now();
+    await store.update((s) => {
+      const groups = (s as unknown as { crashGroups: { id: string; hourly: { t: number; v: number }[] }[] }).crashGroups;
+      const target = groups.find((g) => g.id === boom.id);
+      if (target) target.hourly = [{ t: nowMs - 40 * HOUR, v: 7 }, { t: nowMs, v: 1 }];
+      return { state: s };
+    });
+    const again = await call(app, 'GET', '/admin/api/crashes', { cookie });
+    const after = (again.data?.groups as { id: string; hourly: unknown[] }[]).find((g) => g.id === boom.id);
+    expect(after?.hourly).toHaveLength(1);
+
+    // A registry that answered nothing is not the same as nobody having linked a device.
+    (store.registry as { activeRowsByCode: () => Promise<unknown> }).activeRowsByCode = async () => {
+      throw new Error('registry down');
+    };
+    const broken = await call(app, 'GET', '/admin/api/crashes/users?id=' + boom.id, { cookie });
+    expect(broken.data?.available).toBe(false);
+    expect(broken.data?.ok).toBe(false);
+    expect(String(broken.data?.error)).toContain('Реестр');
+    expect(broken.data?.users).toEqual([]);
+    (store.registry as { activeRowsByCode: () => Promise<unknown> }).activeRowsByCode = async () => new Map();
 
     const users = await call(app, 'GET', '/admin/api/crashes/users?id=' + boom.id, { cookie });
     expect(users.data?.ok).toBe(true);

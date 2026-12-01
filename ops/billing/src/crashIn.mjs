@@ -137,6 +137,15 @@ function bumpHour(rows, now) {
   return out;
 }
 
+/**
+ * Saved buckets cut against the reading time. bumpHour trims only when the same group crashes again, so a
+ * group that went quiet a week ago would still show that week's hours under a caption about the last day.
+ */
+export function freshHourly(group, now) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  return (group.hourly || []).filter((r) => r && r.t > hour - TREND_HOURS * HOUR);
+}
+
 
 export function setCrashStatus(state, id, status) {
   const allowed = ['new', 'progress', 'fixed', 'ignored'];
@@ -216,7 +225,8 @@ export function crashAffectedUsers(group, registry, accounts) {
 export function crashLogText(report, group) {
   if (report) return [report.message, report.stack, report.crumbs, report.logs].filter(Boolean).join('\n\n');
   if (!group) return '';
-  return [group.title, group.comment, group.stack].filter(Boolean).join('\n\n');
+  // Not the stack of the case that was picked: its full report left the ring, only the group's last one stayed.
+  return ['Полного лога этого случая нет, в кольце его репорт вытеснен. Ниже сохранённый стек группы (последний приехавший).', group.title, group.comment, group.stack].filter(Boolean).join('\n\n');
 }
 
 export function versionSummary(versions) {

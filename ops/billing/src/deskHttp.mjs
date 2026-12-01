@@ -32,7 +32,7 @@ import {
 } from './desk.mjs';
 import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
 import { copyRecipient } from './bot.mjs';
-import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
+import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
 import { monitorEnv } from './monitorChecks.mjs';
 import { probeAllServices } from './services.mjs';
 
@@ -570,6 +570,7 @@ export function rememberPreview(map, row, now) {
 
 async function sendCrashes(ctx) {
   const state = await ctx.store.read();
+  const now = Date.now();
   const groups = (state.crashGroups || []).slice().sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
   ctx.json(ctx.res, 200, {
     ok: true,
@@ -585,7 +586,7 @@ async function sendCrashes(ctx) {
       regression: !!g.regression,
       kind: g.kind || '',
       platforms: g.platforms || [],
-      hourly: g.hourly || [],
+      hourly: freshHourly(g, now),
     })),
   });
   return true;
@@ -620,14 +621,23 @@ async function sendCrashUsers(ctx) {
   const state = await ctx.store.read();
   const group = (state.crashGroups || []).find((g) => g.id === id) || null;
   let registry = null;
+  let unavailable = false;
   if (ctx.store.registry && typeof ctx.store.registry.activeRowsByCode === 'function') {
     try {
       registry = await ctx.store.registry.activeRowsByCode();
     } catch {
-      registry = null;
+      unavailable = true;
     }
+  } else {
+    unavailable = true;
   }
-  ctx.json(ctx.res, 200, { ok: !!group, users: crashAffectedUsers(group, registry, state.accounts) });
+  // An empty answer here must not read as "nobody linked a device": the registry may simply be unreachable.
+  ctx.json(ctx.res, 200, {
+    ok: !!group && !unavailable,
+    available: !unavailable,
+    users: unavailable ? [] : crashAffectedUsers(group, registry, state.accounts),
+    error: unavailable ? 'Реестр устройств недоступен' : '',
+  });
   return true;
 }
 

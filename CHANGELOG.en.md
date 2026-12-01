@@ -9,6 +9,7 @@ The English translation covers the latest versions only; the full history (in Ru
 - [tech] The Crashes screen became a triage tool: a status filter with counts, search by message, id, version and kind, sorting by frequency and by the number of devices, and each card shows first-seen, platforms and an hourly bar of the last day
 - [tech] A crash card opens a window with its recent occurrences: the stack of the chosen one, a line filter, copy, a prefilled GitHub issue link and the accounts that hit it
 - [tech] A crash no longer loses its stack: the stack, the platforms and the occurrences live on the group itself, so one spike can no longer push another group's log out of the shared 40-report ring and a known group never shows "no log"
+- [tech] Escape closes the top window only: a confirmation over a crash log no longer closes both windows and no longer loses the chosen case and filter (the NUC and source logs had the same flaw)
 
 ## 0.30.5-beta.2
 

@@ -80,6 +80,18 @@ function issueUrl(title: string, body: string) {
   return 'https://github.com/' + REPO + '/issues/new?title=' + encodeURIComponent('[crash] ' + title) + '&body=' + encodeURIComponent(body);
 }
 
+/**
+ * A saved log is up to 20 000 characters, and encodeURIComponent turns Cyrillic into six bytes per
+ * character, so the whole journal would not survive GitHub's own URL limit. The full text stays one
+ * button away, the link only carries the head.
+ */
+const ISSUE_LOG_CAP = 6000;
+
+function issueBody(draft: string, log: string) {
+  const text = log.length > ISSUE_LOG_CAP ? log.slice(0, ISSUE_LOG_CAP) + '\n... начало журнала, целиком он под кнопкой «Копировать лог»' : log;
+  return draft + '\n\n' + text;
+}
+
 /** Issue text for a card before its log was ever opened. The stack itself lives in the detail window. */
 function stubDraft(g: Group) {
   return 'Группа: ' + g.id + '\nРаз: ' + g.count + '\nУстройства: ' + g.devices + '\nВерсии: ' + (g.versions || []).join(', ') + '\n\nСтек и лог - в карточке сбоя в админке биллинга.';
@@ -124,8 +136,10 @@ export function CrashesDesk({ csrf }: { csrf: string }) {
 
   async function copyDraft(g: Group) {
     const d = await api<Detail>('/admin/api/crashes/reports?id=' + encodeURIComponent(g.id));
-    void navigator.clipboard.writeText(d.draft || '');
-    toast('Текст issue скопирован');
+    void navigator.clipboard.writeText(d.draft || '').then(
+      () => toast('Текст issue скопирован'),
+      () => toast('Не скопировалось'),
+    );
   }
 
   async function setStatusOf(id: string, next: string) {
@@ -233,7 +247,9 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
   const [pick, setPick] = useState('');
   const [log, setLog] = useState('');
   const [filter, setFilter] = useState('');
+  const [failed, setFailed] = useState(false);
   const [users, setUsers] = useState<CrashUser[] | null>(null);
+  const [usersNote, setUsersNote] = useState('');
   const gen = useRef(0);
 
   async function loadReport(reportId: string) {
@@ -251,32 +267,44 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
     }
   }
 
-  useEffect(() => {
+  function loadDetail() {
+    setFailed(false);
     let alive = true;
-    void api<Detail>('/admin/api/crashes/reports?id=' + encodeURIComponent(group.id)).then((d) => {
-      if (!alive) return;
-      setDetail(d);
-      void loadReport(d.occurrences && d.occurrences.length ? d.occurrences[0].id : '');
-    });
+    void api<Detail>('/admin/api/crashes/reports?id=' + encodeURIComponent(group.id)).then(
+      (d) => {
+        if (!alive) return;
+        setDetail(d);
+        void loadReport(d.occurrences && d.occurrences.length ? d.occurrences[0].id : '');
+      },
+      () => {
+        if (!alive) return;
+        // Without this the window sat on "загрузка…" forever and hid a log the server could still give.
+        setFailed(true);
+        void loadReport('');
+      },
+    );
     return () => {
       alive = false;
     };
-  }, [group.id]);
+  }
+
+  useEffect(() => loadDetail(), [group.id]);
 
   const shown = filterLogLines(log, filter);
-  const body = (detail?.draft || stubDraft(group)) + '\n\n' + (shown || '');
+  const body = issueBody(detail?.draft || stubDraft(group), shown);
   const current = detail?.status || group.status;
+  const noCases = detail && !(detail.occurrences || []).length;
 
   return (
     <Modal title={group.title} onClose={onClose}>
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <select className="h-10 min-w-56 rounded-md border border-input bg-secondary px-2 text-sm" value={pick} aria-label="Случай сбоя" onChange={(e) => void loadReport(e.target.value)}>
           {!detail ? <option value="">загрузка…</option> : null}
-          {detail && !(detail.occurrences || []).length ? <option value="">последний доступный</option> : null}
+          {noCases ? <option value="">последний доступный</option> : null}
           {(detail?.occurrences || []).map((o) => (
             <option key={o.id} value={o.id}>
               {exactStamp(o.at)} · {o.platform || '-'} · {o.version || '-'} · {o.device ? o.device.slice(0, 8) : '-'}
-              {o.full ? '' : ' · только стек'}
+              {o.full ? '' : ' · стек группы'}
             </option>
           ))}
         </select>
@@ -341,12 +369,34 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
         ))}
       </div>
       {detail?.comment ? <p className="border-b border-border px-4 py-2 text-sm">{detail.comment}</p> : null}
+      {failed ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary/40 px-4 py-2 text-sm">
+          <span>Не удалось загрузить случаи группы.</span>
+          <Button variant="secondary" size="sm" onClick={loadDetail}>
+            Повторить
+          </Button>
+        </div>
+      ) : null}
       <pre className="min-h-40 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs">{shown || (filter.trim() ? 'Нет строк' : 'загрузка…')}</pre>
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2">
-        <Button variant="secondary" size="sm" onClick={() => void api<{ users?: CrashUser[] }>('/admin/api/crashes/users?id=' + encodeURIComponent(group.id)).then((r) => setUsers(r.users || []))}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() =>
+            void api<{ users?: CrashUser[]; available?: boolean; error?: string }>('/admin/api/crashes/users?id=' + encodeURIComponent(group.id)).then((r) => {
+              if (r.available === false) {
+                setUsers([]);
+                setUsersNote(r.error || 'Реестр устройств недоступен');
+                return;
+              }
+              setUsersNote('');
+              setUsers(r.users || []);
+            })
+          }
+        >
           Кому случилось
         </Button>
-        {users ? <span className="text-xs text-muted-foreground">{users.length ? users.length + ' аккаунтов' : 'Ни один девайс не привязан к аккаунту'}</span> : null}
+        {users ? <span className="text-xs text-muted-foreground">{usersNote || (users.length ? users.length + ' аккаунтов' : 'Ни один девайс не привязан к аккаунту')}</span> : null}
       </div>
       {users && users.length ? (
         <div className="max-h-32 overflow-auto px-4 pb-3">
