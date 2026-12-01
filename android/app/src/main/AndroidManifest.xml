@@ -22,6 +22,7 @@
          Declare the camera in RuStore and Google Play data safety. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Connected SSID only. Asked at runtime when the person taps "use the current network". -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission
