@@ -135,7 +135,7 @@
             android:textColor="#8E8A82"
             android:textSize="10sp" />
 
-        <com.yandex.mobile.ads.nativeads.Rating
+        <com.spacesarmat.omp.RatingStarsView
             android:id="@+id/yandex_rating"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
