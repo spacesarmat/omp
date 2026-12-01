@@ -4,6 +4,12 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [tech] The Crashes screen became a triage tool: a status filter with counts, search by message, id, version and kind, sorting by frequency and by the number of devices, and each card shows first-seen, platforms and an hourly bar of the last day
+- [tech] A crash card opens a window with its recent occurrences: the stack of the chosen one, a line filter, copy, a prefilled GitHub issue link and the accounts that hit it
+- [tech] A crash no longer loses its stack: the stack, the platforms and the occurrences live on the group itself, so one spike can no longer push another group's log out of the shared 40-report ring and a known group never shows "no log"
+
 ## 0.30.5-beta.1
 
 - [phone] "Sync now" in the "OMP account" section is its own row now, as wide and as tall as the rows next to it: it used to sit inside a grey row and left a blank gap on its right
