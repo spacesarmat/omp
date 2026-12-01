@@ -3,6 +3,13 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
+ * Mounted windows, oldest first. Escape belongs to the top one only: a confirmation opened over a log
+ * window used to close both, and the person lost the selection and the filter of the window underneath.
+ */
+const stack: number[] = [];
+let lastToken = 0;
+
+/**
  * Window over the page. Esc, the close button and a click on the dimmed page close it.
  * Tab stays inside. Focus returns to the control that opened it.
  */
@@ -16,7 +23,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = panel.current;
     root?.focus();
+    const token = ++lastToken;
+    stack.push(token);
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== token) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         closeRef.current();
@@ -49,6 +59,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
+      const at = stack.indexOf(token);
+      if (at >= 0) stack.splice(at, 1);
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
       previous?.focus();

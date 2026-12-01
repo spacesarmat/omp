@@ -32,7 +32,7 @@ import {
 } from './desk.mjs';
 import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
 import { copyRecipient } from './bot.mjs';
-import { betaCohort, broadcastAudience, crashDraft, crashLogText, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
+import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
 import { monitorEnv } from './monitorChecks.mjs';
 import { probeAllServices } from './services.mjs';
 
@@ -107,6 +107,8 @@ function want(path) {
     path === '/admin/api/crashes/status' ||
     path === '/admin/api/crashes/log' ||
     path === '/admin/api/crashes/draft' ||
+    path === '/admin/api/crashes/reports' ||
+    path === '/admin/api/crashes/users' ||
     path === '/admin/api/broadcast/preview' ||
     path === '/admin/api/broadcast/send' ||
     path === '/admin/api/logins' ||
@@ -138,6 +140,8 @@ export async function handleDesk(ctx) {
   if (req.method === 'GET' && path === '/admin/api/crashes') return sendCrashes(ctx);
   if (req.method === 'GET' && path === '/admin/api/crashes/log') return sendCrashLog(ctx);
   if (req.method === 'GET' && path === '/admin/api/crashes/draft') return sendCrashDraft(ctx);
+  if (req.method === 'GET' && path === '/admin/api/crashes/reports') return sendCrashReports(ctx);
+  if (req.method === 'GET' && path === '/admin/api/crashes/users') return sendCrashUsers(ctx);
   if (req.method === 'GET' && path === '/admin/api/logins') return sendLogins(ctx);
   if (req.method !== 'POST') {
     ctx.json(res, 405, { ok: false, error: 'method' });
@@ -566,7 +570,8 @@ export function rememberPreview(map, row, now) {
 
 async function sendCrashes(ctx) {
   const state = await ctx.store.read();
-  const groups = (state.crashGroups || []).slice().reverse();
+  const now = Date.now();
+  const groups = (state.crashGroups || []).slice().sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
   ctx.json(ctx.res, 200, {
     ok: true,
     groups: groups.map((g) => ({
@@ -579,18 +584,73 @@ async function sendCrashes(ctx) {
       lastAt: g.lastAt,
       title: g.title,
       regression: !!g.regression,
+      kind: g.kind || '',
+      platforms: g.platforms || [],
+      hourly: freshHourly(g, now),
     })),
+  });
+  return true;
+}
+
+async function sendCrashReports(ctx) {
+  const id = ctx.url.searchParams.get('id') || '';
+  const state = await ctx.store.read();
+  const { group, occurrences } = crashDetail(state, id);
+  ctx.json(ctx.res, 200, {
+    ok: !!group,
+    title: group ? group.title : '',
+    occurrences,
+    platforms: (group && group.platforms) || [],
+    versions: (group && group.versions) || [],
+    devices: group ? (group.devices || []).length : 0,
+    count: group ? group.count : 0,
+    firstAt: group ? group.firstAt : 0,
+    lastAt: group ? group.lastAt : 0,
+    status: group ? group.status : '',
+    kind: group ? group.kind || '' : '',
+    comment: group ? group.comment || '' : '',
+    regression: !!(group && group.regression),
+    draft: crashDraft(group),
+  });
+  return true;
+}
+
+/** Accounts behind the group's device keys. Needs the registry, so it stays out of the list poll. */
+async function sendCrashUsers(ctx) {
+  const id = ctx.url.searchParams.get('id') || '';
+  const state = await ctx.store.read();
+  const group = (state.crashGroups || []).find((g) => g.id === id) || null;
+  let registry = null;
+  let unavailable = false;
+  if (ctx.store.registry && typeof ctx.store.registry.activeRowsByCode === 'function') {
+    try {
+      registry = await ctx.store.registry.activeRowsByCode();
+    } catch {
+      unavailable = true;
+    }
+  } else {
+    unavailable = true;
+  }
+  // An empty answer here must not read as "nobody linked a device": the registry may simply be unreachable.
+  ctx.json(ctx.res, 200, {
+    ok: !!group && !unavailable,
+    available: !unavailable,
+    users: unavailable ? [] : crashAffectedUsers(group, registry, state.accounts),
+    error: unavailable ? 'Реестр устройств недоступен' : '',
   });
   return true;
 }
 
 async function sendCrashLog(ctx) {
   const id = ctx.url.searchParams.get('id') || '';
+  const reportId = ctx.url.searchParams.get('reportId') || '';
   const state = await ctx.store.read();
-  const report = (state.crashReports || []).filter((r) => r.groupId === id).slice(-1)[0];
-  ctx.send(ctx.res, 200, crashLogText(report) || 'нет лога', {
+  const group = (state.crashGroups || []).find((g) => g.id === id) || null;
+  const report = crashReport(state, id, reportId);
+  ctx.send(ctx.res, 200, crashLogText(report, group) || 'нет лога', {
     'content-type': 'text/plain; charset=utf-8',
-    'content-disposition': 'attachment; filename="omp-crash-' + String(id).slice(0, 16) + '.txt"',
+    'cache-control': 'no-store',
+    'content-disposition': 'attachment; filename="omp-crash-' + String(reportId || id).replace(/[^0-9a-zA-Z:.-]/g, '').slice(0, 40) + '.txt"',
   });
   return true;
 }

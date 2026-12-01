@@ -1,9 +1,15 @@
 /** Crash groups. Reports are scrubbed again on the server. No magnets, tokens or IPs are kept. */
 import { createHash } from 'node:crypto';
-import { redactText } from './desk.mjs';
+import { deviceKey, redactText } from './desk.mjs';
 
 const CAP_GROUPS = 200;
+/** Full reports (logs and a screenshot) live in one ring shared by all groups. */
 const CAP_REPORTS = 40;
+/** Per group we also keep a light sample on the group itself, so a spike cannot hide another group's stack. */
+const CAP_OCCURRENCES = 12;
+const STACK_SAMPLE = 2000;
+const HOUR = 60 * 60 * 1000;
+const TREND_HOURS = 24;
 
 export function crashFingerprint(message, stack) {
   const lines = String(stack || message || '')
@@ -30,6 +36,7 @@ export function ingestCrash(state, raw, now) {
   const stack = redactText(raw.stack || '').slice(0, 4000);
   const logs = redactText(raw.logs || '').slice(0, 60000);
   const comment = redactText(raw.comment || '').slice(0, 1000);
+  const kind = String(raw.kind || 'error').slice(0, 24);
   const id = crashFingerprint(message, stack);
   const version = String(raw.version || '').slice(0, 40);
   const platform = String(raw.platform || '').slice(0, 24);
@@ -49,6 +56,12 @@ export function ingestCrash(state, raw, now) {
       title: message.slice(0, 140) || 'сбой',
       regression: false,
       recent: [],
+      stack: stack.slice(0, STACK_SAMPLE),
+      comment: '',
+      kind,
+      platforms: [],
+      hourly: [],
+      occurrences: [],
     };
     groups.push(group);
     alert = 'new';
@@ -71,7 +84,7 @@ export function ingestCrash(state, raw, now) {
   if (!alert && group.recent.length >= 8) alert = 'spike';
   const shot = String(raw.screenshot || '');
   const report = {
-    id: id + ':' + now,
+    id: id + ':' + now + ':' + group.count,
     groupId: id,
     at: now,
     version,
@@ -83,12 +96,56 @@ export function ingestCrash(state, raw, now) {
     comment,
     crumbs: redactText(Array.isArray(raw.crumbs) ? raw.crumbs.join('\n') : raw.crumbs || '').slice(0, 4000),
     screenshot: shot.length > 0 && shot.length <= 120000 ? shot : '',
-    kind: String(raw.kind || 'error').slice(0, 24),
+    kind,
   };
+  // Newest wins for the stack and the kind, the comment only ever fills in: a later silent crash must not
+  // erase what a person wrote by hand.
+  if (stack) group.stack = stack.slice(0, STACK_SAMPLE);
+  group.kind = kind;
+  if (comment) group.comment = comment.slice(0, 1000);
+  group.platforms = bumpPlatform(group.platforms, platform || '?');
+  group.hourly = bumpHour(group.hourly, now);
+  group.occurrences = (group.occurrences || [])
+    .concat([{ id: report.id, at: now, version, platform, device, kind }])
+    .slice(-CAP_OCCURRENCES);
   const crashReports = (state.crashReports || []).concat([report]).slice(-CAP_REPORTS);
   const crashGroups = groups.slice(-CAP_GROUPS);
   return { state: { ...state, crashGroups, crashReports }, alert, group };
 }
+
+/** Counts per platform. An array, not a map: the platform string comes from the device. */
+function bumpPlatform(rows, name) {
+  const out = (rows || []).slice();
+  for (let i = 0; i < out.length; i++) {
+    if (out[i].p === name) {
+      out[i] = { p: name, n: out[i].n + 1 };
+      return out;
+    }
+  }
+  out.push({ p: name, n: 1 });
+  if (out.length <= 12) return out;
+  return out.sort((a, b) => b.n - a.n).slice(0, 12);
+}
+
+/** Crash count per hour of the last day, oldest bucket first. Gaps are dropped, not zero-filled. */
+function bumpHour(rows, now) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  const out = (rows || []).filter((r) => r && r.t > hour - TREND_HOURS * HOUR).map((r) => ({ t: r.t, v: r.v }));
+  const last = out[out.length - 1];
+  if (last && last.t === hour) last.v += 1;
+  else out.push({ t: hour, v: 1 });
+  return out;
+}
+
+/**
+ * Saved buckets cut against the reading time. bumpHour trims only when the same group crashes again, so a
+ * group that went quiet a week ago would still show that week's hours under a caption about the last day.
+ */
+export function freshHourly(group, now) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  return (group.hourly || []).filter((r) => r && r.t > hour - TREND_HOURS * HOUR);
+}
+
 
 export function setCrashStatus(state, id, status) {
   const allowed = ['new', 'progress', 'fixed', 'ignored'];
@@ -97,7 +154,7 @@ export function setCrashStatus(state, id, status) {
   const crashGroups = (state.crashGroups || []).map((g) => {
     if (g.id !== id) return g;
     found = true;
-    return { ...g, status, regression: status === 'fixed' ? false : g.regression };
+    return { ...g, status, regression: status === 'fixed' || status === 'ignored' ? false : g.regression };
   });
   if (!found) return { state, error: 'not_found' };
   return { state: { ...state, crashGroups }, error: '' };
@@ -105,6 +162,7 @@ export function setCrashStatus(state, id, status) {
 
 export function crashDraft(group) {
   if (!group) return '';
+  const platforms = (group.platforms || []).map((r) => r.p + ' x' + r.n).join(', ');
   return (
     'Сбой OMP ' + (group.title || group.id) +
     '\n\nГруппа: ' + group.id +
@@ -112,14 +170,63 @@ export function crashDraft(group) {
     '\nРаз: ' + group.count +
     '\nУстройства: ' + (group.devices || []).length +
     '\nВерсии: ' + (group.versions || []).join(', ') +
+    (platforms ? '\nПлатформы: ' + platforms : '') +
+    (group.kind ? '\nТип: ' + group.kind : '') +
     (group.regression ? '\nРегрессия: да' : '') +
+    (group.comment ? '\nСлова пользователя: ' + group.comment : '') +
     '\n\nЧто случилось:\n'
   );
 }
 
-export function crashLogText(report) {
-  if (!report) return '';
-  return [report.message, report.stack, report.crumbs, report.logs].filter(Boolean).join('\n\n');
+/** Newest full report of a group, or the one an admin picked by id. Null once the ring evicted it. */
+export function crashReport(state, groupId, reportId) {
+  const rows = (state.crashReports || []).filter((r) => r.groupId === groupId);
+  if (reportId) return rows.filter((r) => r.id === reportId).slice(-1)[0] || null;
+  return rows.slice(-1)[0] || null;
+}
+
+/** The group's own light samples plus whether each full report is still in the ring. Newest first. */
+export function crashDetail(state, id) {
+  const group = (state.crashGroups || []).find((g) => g.id === id) || null;
+  if (!group) return { group: null, occurrences: [] };
+  const have = new Set((state.crashReports || []).filter((r) => r.groupId === id).map((r) => r.id));
+  const occurrences = (group.occurrences || [])
+    .slice()
+    .reverse()
+    .map((o) => ({ id: o.id, at: o.at, version: o.version, platform: o.platform, device: o.device, kind: o.kind, full: have.has(o.id) }));
+  return { group, occurrences };
+}
+
+/** Accounts behind a group's device keys, through the same registry the devices tab uses. */
+export function crashAffectedUsers(group, registry, accounts) {
+  if (!group || !(group.devices || []).length) return [];
+  const wanted = new Set(group.devices);
+  const byId = new Map((accounts || []).map((a) => [a.id, a]));
+  const out = [];
+  const seen = new Set();
+  const rows = registry && typeof registry.values === 'function' ? Array.from(registry.values()) : [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] || {};
+    const key = deviceKey(String(r.device_id || ''));
+    if (!wanted.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    const acc = byId.get(r.account_id) || {};
+    out.push({
+      deviceId: key.slice(0, 8),
+      accountId: String(r.account_id || ''),
+      who: String(acc.telegramUsername || acc.telegramId || acc.email || ''),
+      lastSeenAt: Number(r.last_seen_at) || 0,
+    });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function crashLogText(report, group) {
+  if (report) return [report.message, report.stack, report.crumbs, report.logs].filter(Boolean).join('\n\n');
+  if (!group) return '';
+  // Not the stack of the case that was picked: its full report left the ring, only the group's last one stayed.
+  return ['Полного лога этого случая нет, в кольце его репорт вытеснен. Ниже сохранённый стек группы (последний приехавший).', group.title, group.comment, group.stack].filter(Boolean).join('\n\n');
 }
 
 export function versionSummary(versions) {

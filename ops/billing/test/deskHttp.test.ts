@@ -194,6 +194,82 @@ describe('desk http', () => {
     expect(blocked.status).toBe(429);
   });
 
+  it('serves the trend fields, the samples of one group and a log that never comes back empty', async () => {
+    resetDeskHttp();
+    const store = memoryStore();
+    const now = Date.now();
+    const issued = await store.update((s) => issueCliAdminLogin(s, { now }));
+    const app = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }));
+    const once = await call(app, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((issued as { token: string }).token)));
+    const cookie = String(once.headers['set-cookie'] || '');
+    const send = (deviceId: string, payload: unknown) =>
+      call(app, 'POST', '/v1/crash', { headers: { 'x-device-id': deviceId }, body: { diagnostics: '1', payload: JSON.stringify(payload) } });
+    expect((await send('dev-1', { message: 'boom', stack: 'at a\n', version: '1.2.0', platform: 'phone', kind: 'window' })).data?.stored).toBe(true);
+    await send('dev-2', { message: 'boom', stack: 'at a\n', version: '1.3.0', platform: 'tv', kind: 'manual', comment: 'упало при старте' });
+    await send('dev-3', { message: 'другое', stack: 'at b\n', version: '1.2.0', platform: 'webos' });
+
+    const list = await call(app, 'GET', '/admin/api/crashes', { cookie });
+    const groups = list.data?.groups as { id: string; title: string; devices: number; platforms: { p: string; n: number }[]; hourly: unknown[]; kind: string; firstAt: number; lastAt: number }[];
+    expect(groups).toHaveLength(2);
+    const times = groups.map((g) => g.lastAt);
+    expect(times.every((v, i) => i === 0 || times[i - 1] >= v)).toBe(true);
+    const boom = groups.find((g) => g.title === 'boom')!;
+    expect(boom.devices).toBe(2);
+    expect(boom.platforms).toEqual([{ p: 'phone', n: 1 }, { p: 'tv', n: 1 }]);
+    expect(boom.hourly).toHaveLength(1);
+    expect(boom.kind).toBe('manual');
+    expect(boom.firstAt).toBeGreaterThan(0);
+
+    const reports = await call(app, 'GET', '/admin/api/crashes/reports?id=' + boom.id, { cookie });
+    const occurrences = reports.data?.occurrences as { id: string; full: boolean }[];
+    expect(occurrences).toHaveLength(2);
+    expect(occurrences[0].full).toBe(true);
+    expect(reports.data?.comment).toBe('упало при старте');
+    expect(String(reports.data?.draft)).toContain('Платформы: phone x1, tv x1');
+
+    const picked = await call(app, 'GET', '/admin/api/crashes/log?id=' + boom.id + '&reportId=' + occurrences[0].id, { cookie });
+    expect(picked.status).toBe(200);
+    expect(picked.body).toContain('at a');
+    expect(picked.headers['cache-control']).toBe('no-store');
+    // A report id nobody knows about must still give the stack the group kept, not an empty window.
+    const stale = await call(app, 'GET', '/admin/api/crashes/log?id=' + boom.id + '&reportId=gone', { cookie });
+    expect(stale.body).toContain('at a');
+    // And it must say the stack belongs to the group, not to the case that was picked.
+    expect(stale.body).toContain('сохранённый стек группы');
+
+    // An hour older than the day window drops out when reading, not only at the next crash of that group.
+    const HOUR = 60 * 60 * 1000;
+    const nowMs = Date.now();
+    await store.update((s) => {
+      const groups = (s as unknown as { crashGroups: { id: string; hourly: { t: number; v: number }[] }[] }).crashGroups;
+      const target = groups.find((g) => g.id === boom.id);
+      if (target) target.hourly = [{ t: nowMs - 40 * HOUR, v: 7 }, { t: nowMs, v: 1 }];
+      return { state: s };
+    });
+    const again = await call(app, 'GET', '/admin/api/crashes', { cookie });
+    const after = (again.data?.groups as { id: string; hourly: unknown[] }[]).find((g) => g.id === boom.id);
+    expect(after?.hourly).toHaveLength(1);
+
+    // A registry that answered nothing is not the same as nobody having linked a device.
+    (store.registry as { activeRowsByCode: () => Promise<unknown> }).activeRowsByCode = async () => {
+      throw new Error('registry down');
+    };
+    const broken = await call(app, 'GET', '/admin/api/crashes/users?id=' + boom.id, { cookie });
+    expect(broken.data?.available).toBe(false);
+    expect(broken.data?.ok).toBe(false);
+    expect(String(broken.data?.error)).toContain('Реестр');
+    expect(broken.data?.users).toEqual([]);
+    (store.registry as { activeRowsByCode: () => Promise<unknown> }).activeRowsByCode = async () => new Map();
+
+    const users = await call(app, 'GET', '/admin/api/crashes/users?id=' + boom.id, { cookie });
+    expect(users.data?.ok).toBe(true);
+    expect(users.data?.users).toEqual([]);
+    const missing = await call(app, 'GET', '/admin/api/crashes/reports?id=nope', { cookie });
+    expect(missing.data?.ok).toBe(false);
+    const anon = await call(app, 'GET', '/admin/api/crashes/reports?id=' + boom.id);
+    expect(anon.status).toBe(401);
+  });
+
   it('records the signed-in admin on a credit', async () => {
     const store = memoryStore();
     const now = Date.now();

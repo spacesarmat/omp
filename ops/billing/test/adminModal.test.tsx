@@ -8,6 +8,7 @@ import { Modal } from '../admin/src/components/modal.tsx';
 import { LogDialog } from '../admin/src/components/logDialog.tsx';
 import { NucDesk, SourcesDesk } from '../admin/src/panels/DeskViews.tsx';
 import { CrashesDesk } from '../admin/src/panels/OpsExtra.tsx';
+import { ConfirmHost } from '../admin/src/components/confirm.tsx';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -246,27 +247,28 @@ describe('admin modal', () => {
     expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe('beta');
   });
 
-  it('does not reopen a crash log closed while its request runs', async () => {
+  it('keeps a closed crash window from coming back with a late log', async () => {
     const gate = deferred<string>();
+    const group = { id: 'g1', status: 'progress', count: 2, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Падение при старте', regression: false, kind: 'window', platforms: [{ p: 'phone', n: 2 }], hourly: [{ t: 0, v: 2 }] };
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      if (pathOf(input).indexOf('/admin/api/crashes/log') >= 0) {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) {
         return gate.promise.then((text) => ({ ok: true, text: async () => text }));
       }
-      return Promise.resolve(
-        jsonResponse({
-          groups: [{ id: 'g1', status: 'progress', count: 2, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Падение при старте', regression: false }],
-        }),
-      );
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) {
+        return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'abcd1234', kind: 'window', full: true }], platforms: group.platforms, versions: group.versions, devices: 1, count: 2, firstAt: 1, lastAt: 2, status: 'progress', kind: 'window', comment: '', regression: false, draft: 'Сбой OMP' }));
+      }
+      return Promise.resolve(jsonResponse({ groups: [group] }));
     });
     vi.stubGlobal('fetch', fetchMock);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
     await settle();
-    const logButton = Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Лог')!;
+    const openButton = Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!;
     await act(async () => {
-      logButton.click();
+      openButton.click();
     });
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Сбой: Падение при старте');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Падение при старте');
     await act(async () => {
       closeButton().click();
     });
@@ -276,6 +278,239 @@ describe('admin modal', () => {
     });
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('hides triaged crashes by default and shows everything on the All filter', async () => {
+    const groups = [
+      { id: 'old', status: 'fixed', count: 9, devices: 8, versions: ['0.29.0'], firstAt: 1, lastAt: 9, title: 'Старая болячка', regression: false },
+      { id: 'fresh', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 8, lastAt: 10, title: 'Свежий сбой', regression: false },
+      { id: 'back', status: 'fixed', count: 3, devices: 2, versions: ['0.30.1'], firstAt: 5, lastAt: 11, title: 'Вернулась', regression: true },
+    ];
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse({ groups }))));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    const titles = () => Array.from(app.querySelectorAll('.font-medium')).map((n) => n.textContent);
+    expect(titles()).toEqual(['Вернулась', 'Свежий сбой']);
+    expect(app.textContent).toContain('Неразобранное2');
+    const chip = Array.from(app.querySelectorAll('button')).find((b) => (b.textContent || '').indexOf('Все') === 0)!;
+    await act(async () => {
+      chip.click();
+    });
+    expect(titles()).toContain('Старая болячка');
+    const input = app.querySelector('input[aria-label="Поиск по сбоям"]') as HTMLInputElement;
+    const setSearch = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setSearch?.call(input, 'болячка');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(titles()).toEqual(['Старая болячка']);
+  });
+
+  it('shows the stack of the chosen occurrence and links a prefilled issue', async () => {
+    const group = {
+      id: 'g9',
+      status: 'new',
+      count: 2,
+      devices: 2,
+      versions: ['0.30.0', '0.30.1'],
+      firstAt: 1,
+      lastAt: 2,
+      title: 'Падение при старте',
+      regression: false,
+      kind: 'manual',
+      platforms: [{ p: 'phone', n: 1 }, { p: 'tv', n: 1 }],
+      hourly: [{ t: 0, v: 2 }],
+    };
+    const detail = {
+      ok: true,
+      title: group.title,
+      occurrences: [
+        { id: 'r2', at: 2, version: '0.30.1', platform: 'tv', device: 'beef0000', kind: 'manual', full: true },
+        { id: 'r1', at: 1, version: '0.30.0', platform: 'phone', device: 'cafe0000', kind: 'window', full: false },
+      ],
+      platforms: group.platforms,
+      versions: group.versions,
+      devices: 2,
+      count: 2,
+      firstAt: 1,
+      lastAt: 2,
+      status: 'new',
+      kind: 'manual',
+      comment: 'упало при старте',
+      regression: false,
+      draft: 'Сбой OMP Падение при старте\n\nГруппа: g9',
+    };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom\n\nat a\nat b' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse(detail));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.querySelector('pre')?.textContent).toContain('at a');
+    expect(dialog.textContent).toContain('упало при старте');
+    expect(dialog.textContent).toContain('phone x1, tv x1');
+    const select = dialog.querySelector('select') as HTMLSelectElement;
+    expect(select.options).toHaveLength(2);
+    expect(select.options[1].textContent).toContain('стек группы');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+    await act(async () => {
+      setValue?.call(select, 'r1');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(dialog.querySelector('pre')?.textContent).toContain('at b');
+    const href = Array.from(dialog.querySelectorAll('a'))
+      .map((a) => a.getAttribute('href') || '')
+      .find((h) => h.indexOf('https://github.com/spacesarmat/omp/issues/new') === 0);
+    expect(href).toBeTruthy();
+    expect(decodeURIComponent(href as string)).toContain('[crash] Падение при старте');
+    expect(decodeURIComponent(href as string)).toContain('Группа: g9');
+  });
+
+  it('keeps the crash window open when Escape cancels the confirmation above it', async () => {
+    const group = { id: 'g1', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Падение при старте', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom\n\nat a' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [], platforms: [], versions: group.versions, devices: 1, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'Сбой OMP' }));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(ConfirmHost, null), createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialogs = () => document.querySelectorAll('[role="dialog"]').length;
+    expect(dialogs()).toBe(1);
+    await act(async () => {
+      Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Игнор')!.click();
+    });
+    await settle();
+    expect(dialogs()).toBe(2);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(dialogs()).toBe(1);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Падение при старте');
+  });
+
+  it('does not hang the crash window when the case list request fails', async () => {
+    const group = { id: 'g2', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Окно без случаев', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom\n\nat a\nat b' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.reject(new Error('offline'));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain('Не удалось загрузить случаи группы');
+    expect(dialog.querySelector('pre')?.textContent).toContain('at a');
+    expect(Array.from(dialog.querySelectorAll('button')).some((b) => b.textContent === 'Повторить')).toBe(true);
+  });
+
+  it('says the device registry is unavailable instead of claiming nobody linked a device', async () => {
+    const group = { id: 'g3', status: 'new', count: 1, devices: 4, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Четыре девайса', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/users') >= 0) return Promise.resolve(jsonResponse({ ok: false, available: false, users: [], error: 'Реестр устройств недоступен' }));
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [], platforms: [], versions: group.versions, devices: 4, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'x' }));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await act(async () => {
+      Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Кому случилось')!.click();
+    });
+    await settle();
+    expect(dialog.textContent).toContain('Реестр устройств недоступен');
+    expect(dialog.textContent).not.toContain('Ни один девайс не привязан');
+  });
+
+  async function openCrashWithLog(log: string) {
+    const group = { id: 'g4', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Лог с эмодзи', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => log });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) {
+        return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'aa', kind: 'error', full: true }], platforms: [], versions: group.versions, devices: 1, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'Сбой OMP' }));
+      }
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const href = Array.from(dialog.querySelectorAll('a'))
+      .map((a) => a.getAttribute('href') || '')
+      .find((h) => h.indexOf('https://github.com/spacesarmat/omp/issues/new') === 0);
+    return { dialog, href };
+  }
+
+  // fromCharCode cannot build an emoji (0x1f600 through it is only U+F600), so these fixtures use
+  // fromCodePoint: without a real surrogate pair the old slice(0, 6000) would pass the test unbroken.
+  it('does not break the window when a real emoji straddles the cut', async () => {
+    const { dialog, href } = await openCrashWithLog('a'.repeat(5999) + String.fromCodePoint(0x1f600) + 'z'.repeat(10));
+    expect(dialog).toBeTruthy();
+    expect(href).toBeTruthy();
+    // The pair stays whole across the cut, so the decoded body carries the emoji instead of a broken half.
+    expect(decodeURIComponent(href as string)).toContain('начало журнала');
+    expect(decodeURIComponent(href as string)).toContain(String.fromCodePoint(0x1f600));
+  });
+
+  it('does not break the window on a lone surrogate inside the kept prefix', async () => {
+    const { dialog, href } = await openCrashWithLog('x'.repeat(100) + String.fromCharCode(0xd83d) + 'y'.repeat(6100));
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector('pre')?.textContent).toContain('xxxx');
+    expect(href).toBeTruthy();
+    expect(decodeURIComponent(href as string)).toContain('начало журнала');
+  });
+
+  it('shows the error row when the server answers the case list with ok false', async () => {
+    const group = { id: 'g5', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Сервер отказал', regression: false };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: false, error: 'read_only' }));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain('Не удалось загрузить случаи группы');
+    expect(Array.from(dialog.querySelectorAll('button')).some((b) => b.textContent === 'Повторить')).toBe(true);
   });
 
   it('does not reopen the source check after close when a second reply lands', async () => {
