@@ -1,14 +1,14 @@
 {
-  "version": "0.30.5-beta.1",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.1/OMP-0.30.5-beta.1-webOS.ipk",
-  "ipkHash": "65d6e00bf4a63b886a3eb00458b97c9303aeb2c8a2673402573bff9c6c6e8b27",
-  "ipkSize": 1259868,
+  "version": "0.30.5-beta.2",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.2/OMP-0.30.5-beta.2-webOS.ipk",
+  "ipkHash": "1c04f074c7b8d6c0c5a965aa2bed882b7d5523927022b7689c92d5865a36ecfa",
+  "ipkSize": 1260090,
   "notes": [
     "Исправления и улучшения"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.1",
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.2",
   "notesTv": [],
   "notesPhone": [
-    "«Синхронизировать сейчас» в «Аккаунт OMP» стала отдельной строкой на всю ширину карточки, такой же высоты, как соседние строки: раньше кнопка стояла внутри серой строки и оставляла пустое место справа"
+    "Рекламная карточка на телефоне больше не роняет приложение: звёзды рейтинга рисует наш элемент, а не разметка рекламы, где звёзды нельзя поместить в экран"
   ]
 }

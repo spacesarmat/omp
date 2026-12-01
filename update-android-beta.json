@@ -1,18 +1,18 @@
 {
-  "version": "0.30.5-beta.1",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.1/OMP-0.30.5-beta.1.apk",
-  "ipkHash": "df4092c4e6520b38629c25f06652478c99643daaf206c2280b1de8ada2c93ba4",
-  "ipkSize": 98455112,
+  "version": "0.30.5-beta.2",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.2/OMP-0.30.5-beta.2.apk",
+  "ipkHash": "851bb57800a3659dbcef08410a6a39ba1698a2e2cdb5cb2dc42f89755503fbee",
+  "ipkSize": 98456252,
   "apks": {
     "arm64": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.1/OMP-0.30.5-beta.1-arm64.apk",
-      "sha256": "a14a45e9f6e4797af9a7eb380f031cf1964dc8b732b828b88cebe6aab60f2797",
-      "size": 63906846
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.2/OMP-0.30.5-beta.2-arm64.apk",
+      "sha256": "69018b2abb4be7708723f56654ca84d4035f532aa83a0288e6f13c9c6022f1a4",
+      "size": 63907986
     },
     "armv7": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.1/OMP-0.30.5-beta.1-armv7.apk",
-      "sha256": "086adb24d13829243e6c2683a1c41afc41ca86e8a24a6e7fed05b053e11c5ac5",
-      "size": 59725874
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.2/OMP-0.30.5-beta.2-armv7.apk",
+      "sha256": "f3752e58284158127883f9a6356ee17c87594440bb53b066207dce2106680fdb",
+      "size": 59727014
     }
   },
   "notes": [
@@ -20,7 +20,7 @@
   ],
   "notesTv": [],
   "notesPhone": [
-    "«Синхронизировать сейчас» в «Аккаунт OMP» стала отдельной строкой на всю ширину карточки, такой же высоты, как соседние строки: раньше кнопка стояла внутри серой строки и оставляла пустое место справа"
+    "Рекламная карточка на телефоне больше не роняет приложение: звёзды рейтинга рисует наш элемент, а не разметка рекламы, где звёзды нельзя поместить в экран"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.1"
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.2"
 }
