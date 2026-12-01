@@ -4,9 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.30.5-beta.2
 
 - [phone] An ad card no longer crashes the phone app: our own view draws the rating stars, the ad markup cannot hold them
+- [tech] The scheduled TorrServer update passes the type check again: the phone boot-screen test is fixed
 
 ## 0.30.5-beta.1
 
