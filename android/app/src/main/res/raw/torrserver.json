@@ -1,7 +1,7 @@
 {
-  "tag": "MatriX.151",
+  "tag": "MatriX.152",
   "asset": "TorrServer-android-arm64",
-  "url": "https://github.com/YouROK/TorrServer/releases/download/MatriX.151/TorrServer-android-arm64",
-  "sha256": "f32b80f0c428c25d7d91c8bd22ac0d13f6c6ff35b38da42a38aa2fadfa4bc31a",
-  "size": 64541480
+  "url": "https://github.com/YouROK/TorrServer/releases/download/MatriX.152/TorrServer-android-arm64",
+  "sha256": "168045641261c30cef6ce035ad0d14cda74b143f242f844a0733b04680401522",
+  "size": 64847784
 }

@@ -139,16 +139,16 @@ fn windows_asset_matches_the_official_release_pin() {
 
     assert_eq!(asset.target, TargetPlatform::WindowsX64);
     assert_eq!(asset.id, "torrserver");
-    assert_eq!(asset.version, "MatriX.151");
+    assert_eq!(asset.version, "MatriX.152");
     assert_eq!(
         asset.url,
-        "https://github.com/YouROK/TorrServer/releases/download/MatriX.151/TorrServer-windows-amd64.exe"
+        "https://github.com/YouROK/TorrServer/releases/download/MatriX.152/TorrServer-windows-amd64.exe"
     );
     assert_eq!(
         asset.sha256,
-        "2d6b898268a03eec4d675471a9f39ebea20464c89b3a62fe1195a5bae04f1116"
+        "aaedd084184a25356f2c2b8aaaff411a3106f63919c8ff3203dd4b52a12b3d74"
     );
-    assert_eq!(asset.max_bytes, 63_932_928);
+    assert_eq!(asset.max_bytes, 64_239_616);
 }
 
 #[test]

@@ -4,8 +4,9 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.30.5-beta.3
 
+- The built-in TorrServer is updated to MatriX.152
 - [tech] The Crashes screen became a triage tool: a status filter with counts, search by message, id, version and kind, sorting by frequency and by the number of devices, and each card shows first-seen, platforms and an hourly bar of the last day
 - [tech] A crash card opens a window with its recent occurrences: the stack of the chosen one, a line filter, copy, a prefilled GitHub issue link and the accounts that hit it
 - [tech] A crash no longer loses its stack: the stack, the platforms and the occurrences live on the group itself, so one spike can no longer push another group's log out of the shared 40-report ring and a known group never shows "no log"
