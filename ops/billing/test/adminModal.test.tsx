@@ -450,15 +450,14 @@ describe('admin modal', () => {
     expect(dialog.textContent).not.toContain('Ни один девайс не привязан');
   });
 
-  it('does not break the window when the log ends on a surrogate at the cut', async () => {
+  async function openCrashWithLog(log: string) {
     const group = { id: 'g4', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Лог с эмодзи', regression: false };
-    // 5999 plain characters and then a full emoji: a naive slice(0, 6000) leaves half of it behind,
-    // and encodeURIComponent of a half pair throws during the render of the issue link.
-    const longLog = 'a'.repeat(6999) + String.fromCharCode(0x1f600) + String.fromCharCode(0xd83d);
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const path = pathOf(input);
-      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => longLog });
-      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'aa', kind: 'error', full: true }], platforms: [], versions: group.versions, devices: 1, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'Сбой OMP' }));
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => log });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) {
+        return Promise.resolve(jsonResponse({ ok: true, title: group.title, occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'aa', kind: 'error', full: true }], platforms: [], versions: group.versions, devices: 1, count: 1, firstAt: 1, lastAt: 2, status: 'new', kind: '', comment: '', regression: false, draft: 'Сбой OMP' }));
+      }
       return Promise.resolve(jsonResponse({ groups: [group] }));
     }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -469,10 +468,27 @@ describe('admin modal', () => {
     });
     await settle();
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(dialog).toBeTruthy();
     const href = Array.from(dialog.querySelectorAll('a'))
       .map((a) => a.getAttribute('href') || '')
       .find((h) => h.indexOf('https://github.com/spacesarmat/omp/issues/new') === 0);
+    return { dialog, href };
+  }
+
+  // fromCharCode cannot build an emoji (0x1f600 through it is only U+F600), so these fixtures use
+  // fromCodePoint: without a real surrogate pair the old slice(0, 6000) would pass the test unbroken.
+  it('does not break the window when a real emoji straddles the cut', async () => {
+    const { dialog, href } = await openCrashWithLog('a'.repeat(5999) + String.fromCodePoint(0x1f600) + 'z'.repeat(10));
+    expect(dialog).toBeTruthy();
+    expect(href).toBeTruthy();
+    // The pair stays whole across the cut, so the decoded body carries the emoji instead of a broken half.
+    expect(decodeURIComponent(href as string)).toContain('начало журнала');
+    expect(decodeURIComponent(href as string)).toContain(String.fromCodePoint(0x1f600));
+  });
+
+  it('does not break the window on a lone surrogate inside the kept prefix', async () => {
+    const { dialog, href } = await openCrashWithLog('x'.repeat(100) + String.fromCharCode(0xd83d) + 'y'.repeat(6100));
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector('pre')?.textContent).toContain('xxxx');
     expect(href).toBeTruthy();
     expect(decodeURIComponent(href as string)).toContain('начало журнала');
   });
