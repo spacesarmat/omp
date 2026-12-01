@@ -123,6 +123,18 @@ describe('scanPairQr camera overlay', () => {
     expect(overlayGone()).toBe(true);
   });
 
+  it('ignores a second concurrent scan while one is open (no second dialog or camera)', async () => {
+    stubCamera();
+    const first = scanPairQr();
+    await new Promise((r) => setTimeout(r, 0)); // first overlay is up
+    const second = await scanPairQr(); // re-entry must be a no-op, not a second camera
+    expect(second).toBeNull();
+    expect(document.querySelectorAll('dialog').length).toBe(1);
+    (document.querySelector('dialog button') as HTMLButtonElement).click();
+    expect(await first).toBeNull();
+    expect(overlayGone()).toBe(true);
+  });
+
   it('returns null and stops the camera when the user taps Close', async () => {
     stubCamera();
     const { wrapped } = await start();

@@ -259,15 +259,20 @@ export function Connect() {
 
   async function scan() {
     if (busy) return;
+    setBusy(true);
     setError('');
     let data;
     try {
       data = await scanPairQr();
     } catch (e) {
       setError(errorMessage(e));
+      setBusy(false);
       return;
     }
-    if (!data) return;
+    if (!data) {
+      setBusy(false);
+      return;
+    }
     const name = data.name || data.url.replace(/^https?:\/\//, '');
     if (await enter({ name, url: data.url, user: data.user, password: data.password })) {
       showToast(t('connect.addedToast', { name }));
@@ -275,6 +280,7 @@ export function Connect() {
       if (activeTv.value) void attachIfOmpForeground();
       else navigate({ name: 'tv' });
     }
+    setBusy(false);
   }
 
   async function open(s: SavedServer) {

@@ -13,6 +13,7 @@ export const scanPrepareFailed = () => t('errors.qrPrepareFailed');
 export type QrScanner = () => Promise<PairData | null>;
 
 let override: QrScanner | null = null;
+let scanning = false; // re-entry guard: a second call while a scan is open does not start another camera/dialog
 
 /** Replaces the scanner (tests); null restores the real one. */
 export function setQrScanner(fn: QrScanner | null): void {
@@ -141,16 +142,22 @@ function scanRawValue(): Promise<string | null> {
   });
 }
 
-/** Resolves with the pairing data, null if the user closed the scanner, rejects for a foreign code. */
+/** Resolves with the pairing data, null if the user closed the scanner or a scan is already open, rejects for a foreign code. */
 export async function scanPairQr(): Promise<PairData | null> {
   if (override) return override();
-  let raw: string | null;
+  if (scanning) return null; // a scanner is already showing; ignore the re-entry
+  scanning = true;
   try {
-    raw = await scanRawValue();
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    throw new Error(msg === scanUnavailable() || msg === scanPrepareFailed() ? msg : scanUnavailable());
+    let raw: string | null;
+    try {
+      raw = await scanRawValue();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new Error(msg === scanUnavailable() || msg === scanPrepareFailed() ? msg : scanUnavailable());
+    }
+    if (raw === null) return null;
+    return pairFromRaw(raw);
+  } finally {
+    scanning = false;
   }
-  if (raw === null) return null;
-  return pairFromRaw(raw);
 }
