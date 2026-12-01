@@ -161,7 +161,7 @@ describe('committed store files', () => {
     const changelog = readFileSync('CHANGELOG.md', 'utf8');
     const changelogEn = readFileSync('CHANGELOG.en.md', 'utf8');
     const versions = readdirSync('packaging/winget/manifests/s/Spacesarmat/OMP');
-    expect(versions).toEqual(['0.30.0']);
+    expect(versions).toEqual(['0.30.4']);
     const fixtures = readdirSync('tests/fixtures/stores')
       .filter((name: string) => name.endsWith('.json'))
       .map((name: string) => JSON.parse(readFileSync(`tests/fixtures/stores/${name}`, 'utf8')));

@@ -10,6 +10,11 @@ The English translation covers the latest versions only; the full history (in Ru
 - [tech] A crash card opens a window with its recent occurrences: the stack of the chosen one, a line filter, copy, a prefilled GitHub issue link and the accounts that hit it
 - [tech] A crash no longer loses its stack: the stack, the platforms and the occurrences live on the group itself, so one spike can no longer push another group's log out of the shared 40-report ring and a known group never shows "no log"
 
+## 0.30.5-beta.2
+
+- [phone] An ad card no longer crashes the phone app: our own view draws the rating stars, the ad markup cannot hold them
+- [tech] The scheduled TorrServer update passes the type check again: the phone boot-screen test is fixed
+
 ## 0.30.5-beta.1
 
 - [phone] "Sync now" in the "OMP account" section is its own row now, as wide and as tall as the rows next to it: it used to sit inside a grey row and left a blank gap on its right

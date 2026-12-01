@@ -17,6 +17,12 @@
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Camera is used only to decode the pairing QR the phone scans from the TV (in-app getUserMedia + jsQR,
+         no Google Play Services scanner). Frames are decoded locally and never stored or uploaded.
+         Declare the camera in RuStore and Google Play data safety. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Connected SSID only. Asked at runtime when the person taps "use the current network". -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission
@@ -207,8 +213,6 @@
         <receiver
             android:name=".monitor.MonitorActionReceiver"
             android:exported="false" />
-
-        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
