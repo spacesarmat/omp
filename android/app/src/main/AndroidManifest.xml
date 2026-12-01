@@ -214,8 +214,6 @@
             android:name=".monitor.MonitorActionReceiver"
             android:exported="false" />
 
-        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -32,7 +32,6 @@
     "android:debug": "npm run android:sync && node scripts/gradle.mjs assembleSideloadDebug"
   },
   "dependencies": {
-    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
     "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/clipboard": "^8.0.1",
