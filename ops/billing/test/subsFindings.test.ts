@@ -13,6 +13,7 @@ import {
   parseReport,
   planNotifies,
   recordFindings,
+  releaseStaleClaims,
 } from '../src/subsFindings.mjs';
 
 const H = 'a'.repeat(40);
@@ -74,6 +75,38 @@ describe('recordFindings', () => {
     expect(rows.length).toBe(FINDINGS_CAP);
     expect(rows[0].title).toBe('t10');
     expect(rows[rows.length - 1].title).toBe('t' + (FINDINGS_CAP + 9));
+  });
+  it('a cancellation cannot evict other subscriptions from a full queue', () => {
+    let s = {};
+    for (let i = 0; i < FINDINGS_CAP; i++) {
+      s = recordFindings(s, 'acc', parseReport(report({ subscriptionId: 'other', items: [{ infohash: i.toString(16).padStart(40, '0'), title: 't' + i }] })), now + i);
+    }
+    expect(s.subsFindings.acc.rows.length).toBe(FINDINGS_CAP);
+    // a cancelled subscription that (wrongly or maliciously) still carries items must add nothing
+    s = recordFindings(s, 'acc', {
+      ok: true,
+      notify: false,
+      subIds: ['s1'],
+      rows: Array.from({ length: 10 }, (_, i) => ({ hash: i.toString(16).padStart(40, 'f'), title: 'x' + i, subId: 's1', at: now })),
+    }, now + 100);
+    expect(s.subsFindings.acc.rows.length).toBe(FINDINGS_CAP);
+    expect(s.subsFindings.acc.rows.every((r: { subId: string }) => r.subId === 'other')).toBe(true);
+  });
+  it('a cancelled subscription never gets its findings back', () => {
+    const rows = [
+      { subId: 's1', hash: H, title: 'Первая', at: now },
+      { subId: 's2', hash: H2, title: 'Вторая', at: now },
+    ];
+    const c = claimNotices(state({ rows, lastSent: 0 }), now, () => true);
+    expect(c.list.length).toBe(2);
+    // the person turns s1 off while its letter is still in flight
+    const cancelled = recordFindings(c.state, 'acc', { ok: true, notify: false, subIds: ['s1'], rows: [] }, now + 1);
+    expect(cancelled.subsFindings.acc.claims.length).toBe(1);
+    expect(cancelled.subsFindings.acc.claims[0].rows.map((r: { subId: string }) => r.subId)).toEqual(['s2']);
+    // the in-flight letter fails: its rows must not return to the queue of a cancelled subscription
+    const stuck = { ...cancelled.subsFindings.acc, claims: [{ accountId: 'acc', chatId: '55', lang: 'ru', rows: [{ subId: 's1', hash: H, title: 'Первая', at: now }], batch: 'b1', tries: 0, at: now - 60 * 60 * 1000 }] };
+    const after = releaseStaleClaims({ accounts: [account()], subsFindings: { acc: stuck } }, now + 2 * 60 * 60 * 1000);
+    expect(after.subsFindings.acc.rows.find((r: { subId: string }) => r.subId === 's1') === undefined).toBe(true);
   });
   it('a report with the switch off cancels that subscription only', () => {
     let s = recordFindings({}, 'acc', parseReport(report()), now);

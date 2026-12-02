@@ -94,11 +94,33 @@ export function recordFindings(state, accountId, report, now) {
   const b = bucket(state, accountId);
   // rows already announced (and not returned by a failed send) must not queue twice: the second device
   // usually reports the same find after the first batch has left the queue
-  const announced = b.announced || {};
+  const announced0 = b.announced || {};
   const known = new Set(b.rows.map((r) => r.subId + '|' + r.hash));
-  Object.keys(announced).forEach((k) => {
-    if (now - announced[k] <= STALE_MS) known.add(k);
+  Object.keys(announced0).forEach((k) => {
+    if (now - announced0[k] <= STALE_MS) known.add(k);
   });
+  if (report.notify === false) {
+    // a cancellation carries no rows: adding them first would push other subscriptions' findings out
+    // of a full queue before the cancel filter could remove them
+    const ids = new Set(report.subIds || []);
+    b.rows = b.rows.filter((r) => !ids.has(r.subId));
+    const announced = { ...(b.announced || {}) };
+    Object.keys(announced).forEach((k) => {
+      if (ids.has(k.split('|')[0])) delete announced[k];
+    });
+    b.announced = announced;
+    // claims that only hold this subscription may not come back later
+    b.claims = (b.claims || []).filter((c) => {
+      const rows = c.rows || [];
+      return rows.length > 0 && rows.some((r) => !ids.has(r.subId));
+    });
+    const off = { ...(b.off || {}) };
+    ids.forEach((id) => {
+      off[id] = now;
+    });
+    b.off = off;
+    return { ...state, subsFindings: { ...all, [accountId]: b } };
+  }
   let added = 0;
   for (const row of report.rows) {
     const key = row.subId + '|' + row.hash;
@@ -108,18 +130,13 @@ export function recordFindings(state, accountId, report, now) {
     added++;
   }
   b.rows = trimRows(b.rows);
-  if (report.notify === false) {
-    // the person switched this subscription off (or deleted it): what waits here goes with it,
-    // and only for this subscription - other searches of the same person keep their queue
-    const ids = new Set(report.subIds || []);
-    b.rows = b.rows.filter((r) => !ids.has(r.subId));
-    const announced = { ...(b.announced || {}) };
-    Object.keys(announced).forEach((k) => {
-      if (ids.has(k.split('|')[0])) delete announced[k];
-    });
-    b.announced = announced;
+  if (report.notify === true) {
+    // the switch is on again: the subscription may queue and retry from now
+    const off = { ...(b.off || {}) };
+    (report.subIds || []).forEach((id) => delete off[id]);
+    b.off = off;
   }
-  if (!added && b.notify !== undefined && all[accountId]) return state;
+  if (!added && all[accountId]) return state;
   return { ...state, subsFindings: { ...all, [accountId]: b } };
 }
 
@@ -151,7 +168,7 @@ export function planNotifies(state, now, isActive) {
     if (!b || !b.rows.length) continue;
     if (b.lastSent && now - b.lastSent < SEND_MIN_MS) continue;
     if (typeof isActive === 'function' && !isActive(acc.id)) continue;
-    const fresh = b.rows.filter((r) => !r.at || now - r.at <= STALE_MS);
+    const fresh = b.rows.filter((r) => (!r.at || now - r.at <= STALE_MS) && !(b.off && b.off[r.subId]));
     if (!fresh.length) continue;
     // one subscription per message: a letter that mixes two searches would name the wrong one.
     // Object.create(null): a reported subscriptionId of "constructor" must not meet an inherited method
@@ -266,7 +283,7 @@ export function finishNotice(state, claim, ok, now) {
   delete retries[batch];
   if (!ok) {
     const tries = (claim.tries || 0) + 1;
-    const fresh = (claim.rows || []).filter((r) => !r.at || now - r.at <= STALE_MS);
+    const fresh = (claim.rows || []).filter((r) => (!r.at || now - r.at <= STALE_MS) && !(b.off && b.off[r.subId]));
     if (tries < SEND_TRIES && fresh.length) {
       const known = new Set(next.rows.map((r) => r.subId + '|' + r.hash));
       next.rows = trimRows(fresh.filter((r) => !known.has(r.subId + '|' + r.hash)).concat(next.rows));
@@ -299,7 +316,8 @@ export function releaseStaleClaims(state, now) {
       continue;
     }
     const rows = stuck.reduce((acc, c) => acc.concat(c.rows || []), b.rows);
-    next[id] = { ...b, claims: b.claims.filter((c) => now - c.at <= SEND_MIN_MS), rows: trimRows(rows), lastSent: 0 };
+    const live = rows.filter((r) => !(b.off && b.off[r.subId]));
+    next[id] = { ...b, claims: b.claims.filter((c) => now - c.at <= SEND_MIN_MS), rows: trimRows(live), lastSent: 0 };
     changed = true;
   }
   return changed ? { ...state, subsFindings: next } : state;
