@@ -316,6 +316,16 @@ describe('desk http', () => {
     expect(miss.status).toBe(404);
     const anon = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id);
     expect(anon.status).toBe(401);
+
+    // A read-only administrator session may read the crash text but not the screen pixels.
+    const roIssued = await store.update((s) => issueCliAdminLogin(s, { now: Date.now() }));
+    const roApp = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }), { readOnly: true });
+    const roOnce = await call(roApp, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((roIssued as { token: string }).token)));
+    const roCookie = String(roOnce.headers['set-cookie'] || '');
+    const roShot = await call(roApp, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: roCookie });
+    expect(roShot.status).toBe(403);
+    const roLog = await call(roApp, 'GET', '/admin/api/crashes/log?id=' + group.id, { cookie: roCookie });
+    expect(roLog.status).toBe(200);
   });
 
   it('records the signed-in admin on a credit', async () => {

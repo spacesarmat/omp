@@ -260,6 +260,7 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
   const [failed, setFailed] = useState(false);
   const [users, setUsers] = useState<CrashUser[] | null>(null);
   const [usersNote, setUsersNote] = useState('');
+  const [showShot, setShowShot] = useState('');
   const gen = useRef(0);
 
   async function loadReport(reportId: string) {
@@ -396,13 +397,19 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
       ) : null}
       {picked?.shot ? (
         <div className="shrink-0 border-b border-border px-4 py-2">
-          <div className="mb-1 text-xs text-muted-foreground">Экран устройства в момент сбоя</div>
-          <img
-            src={'/admin/api/crashes/shot?id=' + encodeURIComponent(group.id) + '&reportId=' + encodeURIComponent(picked.id)}
-            alt="Снимок экрана сбоя"
-            className="max-h-48 w-auto max-w-full rounded-md border border-border object-contain"
-            loading="lazy"
-          />
+          {showShot === picked.id ? (
+            <img
+              src={'/admin/api/crashes/shot?id=' + encodeURIComponent(group.id) + '&reportId=' + encodeURIComponent(picked.id)}
+              alt="Снимок экрана сбоя"
+              className="max-h-48 w-auto max-w-full rounded-md border border-border object-contain"
+            />
+          ) : (
+            // Device pixels load only on demand: opening a text triage dialog must not push an image
+            // through the browser decoder by itself.
+            <Button variant="secondary" size="sm" onClick={() => setShowShot(picked.id)}>
+              Показать снимок экрана
+            </Button>
+          )}
         </div>
       ) : null}
       <pre className="min-h-40 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs">{shown || (filter.trim() ? 'Нет строк' : 'загрузка…')}</pre>

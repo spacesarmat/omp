@@ -476,6 +476,50 @@ describe('admin modal', () => {
 
   // fromCharCode cannot build an emoji (0x1f600 through it is only U+F600), so these fixtures use
   // fromCodePoint: without a real surrogate pair the old slice(0, 6000) would pass the test unbroken.
+  it('loads the screenshot only when the admin asks for it', async () => {
+    const group = { id: 'g6', status: 'new', count: 1, devices: 1, versions: ['0.30.0'], firstAt: 1, lastAt: 2, title: 'Снимок по запросу', regression: false };
+    const detail = {
+      ok: true,
+      title: group.title,
+      occurrences: [{ id: 'r1', at: 2, version: '0.30.0', platform: 'phone', device: 'aa', kind: 'window', full: true, shot: true }],
+      platforms: [],
+      versions: group.versions,
+      devices: 1,
+      count: 1,
+      firstAt: 1,
+      lastAt: 2,
+      status: 'new',
+      kind: 'window',
+      comment: '',
+      regression: false,
+      draft: 'Сбой OMP',
+    };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = pathOf(input);
+      if (path.indexOf('/admin/api/crashes/log') >= 0) return Promise.resolve({ ok: true, text: async () => 'boom' });
+      if (path.indexOf('/admin/api/crashes/reports') >= 0) return Promise.resolve(jsonResponse(detail));
+      return Promise.resolve(jsonResponse({ groups: [group] }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(createElement(QueryClientProvider, { client }, createElement(CrashesDesk, { csrf: 'tok' })));
+    await settle();
+    await act(async () => {
+      Array.from(app.querySelectorAll('button')).find((b) => b.textContent === 'Открыть')!.click();
+    });
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    // Opening a text triage dialog must not push device pixels through the browser decoder.
+    expect(dialog.querySelector('img')).toBeNull();
+    const btn = Array.from(dialog.querySelectorAll('button')).find((b) => (b.textContent || '').indexOf('Показать снимок') === 0)!;
+    expect(btn).toBeTruthy();
+    await act(async () => {
+      btn.click();
+    });
+    const img = dialog.querySelector('img') as HTMLImageElement | null;
+    expect(img).toBeTruthy();
+    expect(img?.getAttribute('src')).toContain('/admin/api/crashes/shot?id=g6&reportId=r1');
+  });
+
   it('does not break the window when a real emoji straddles the cut', async () => {
     const { dialog, href } = await openCrashWithLog('a'.repeat(5999) + String.fromCodePoint(0x1f600) + 'z'.repeat(10));
     expect(dialog).toBeTruthy();

@@ -211,7 +211,18 @@ function dropReport(report: CrashReport): void {
 }
 
 function drain(ctx: () => SourceContext): Promise<boolean> {
-  if (settings.value.diagnostics === false) return Promise.resolve(false);
+  if (settings.value.diagnostics === false) {
+    // Retries pause while diagnostics are off, but a queued report with a picture would keep screen
+    // pixels on the device until they are turned back on. Text reports stay queued; pixels do not.
+    const stored = readQueue();
+    if (stored.some((r) => r.screenshot)) {
+      saveJson(
+        KEY,
+        stored.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r)),
+      );
+    }
+    return Promise.resolve(false);
+  }
   const queued = readQueue();
   if (!queued.length) return Promise.resolve(true);
   const report = queued[0];

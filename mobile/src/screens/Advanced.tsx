@@ -327,11 +327,12 @@ export function ReportRow() {
             disabled={!comment.trim()}
             onClick={() => {
               const platform = typeof __DESKTOP__ !== 'undefined' && __DESKTOP__ ? 'desktop' : 'phone';
-              // The picture only ever accompanies an enabled diagnostics report: sendManualReport is
-              // the gate, and takeScreenshot answers '' on a build or a timeout without one.
-              void native
-                .takeScreenshot()
-                .then((shot) => sendManualReport(phoneSourceContext, platform, comment.trim(), shot))
+              // Capture only when diagnostics are on. sendManualReport is the gate for the report, but
+              // grabbing the window before that check would copy screen pixels into the bridge for a
+              // report that is then refused.
+              const shot = settings.value.diagnostics === false ? Promise.resolve('') : native.takeScreenshot();
+              void shot
+                .then((pic) => sendManualReport(phoneSourceContext, platform, comment.trim(), pic))
                 .then((ok) => setNote(ok ? t('settings.promoOk') : t('settings.promoBad')));
             }}
           >

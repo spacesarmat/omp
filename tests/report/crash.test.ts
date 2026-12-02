@@ -76,6 +76,24 @@ describe('crash report contract', () => {
     expect(new URLSearchParams(crashBody(r, true)).toString().length).toBeLessThanOrEqual(262144);
   });
 
+  it('drops queued pixels once diagnostics are turned off', async () => {
+    // A report queued while diagnostics were on must not keep a screenshot on the device after the
+    // user switched them off; the text report still waits for delivery.
+    const { flushCrashes } = await import('../../src/report/crash');
+    const { settings } = await import('../../src/store/settings');
+    const { clearLog } = await import('../../src/lib/log');
+    clearLog();
+    settings.value.diagnostics = true;
+    const r = queueCrash({ kind: 'window', message: 'queued pixels', stack: 'at run (q.js:1:1)', platform: 'phone', screenshot: 'data:image/jpeg;base64,' + 'Q'.repeat(2000) }, Date.now());
+    expect((r as { screenshot: string }).screenshot).not.toBe('');
+    settings.value.diagnostics = false;
+    await flushCrashes(() => ({}) as never);
+    const stored = queuedCrashReports().find((x) => x.message === 'queued pixels');
+    expect(stored).toBeTruthy();
+    expect(stored?.screenshot).toBe('');
+    settings.value.diagnostics = true;
+  });
+
   it('does not keep the screenshot in local history', async () => {
     // The ring log is module state shared with the test above; the picture only survives a small body.
     const { clearLog } = await import('../../src/lib/log');
