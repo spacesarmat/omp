@@ -94,6 +94,20 @@ describe('ring buffer and storage', () => {
     expect(logEntries().length).toBe(3);
     expect(logEntries()[2].n === undefined).toBe(true);
   });
+  it('keeps one row for a failure that continues between other rows', () => {
+    vi.useFakeTimers();
+    log('error', 'server', 'А падает');
+    vi.advanceTimersByTime(60000);
+    log('info', 'app', 'Б между ними');
+    vi.advanceTimersByTime(180000);
+    log('error', 'server', 'А падает');
+    vi.advanceTimersByTime(180000);
+    log('error', 'server', 'А падает');
+    const a = logEntries().filter((e) => e.x === 'А падает');
+    // rows are ordered by their first occurrence: the older A sits behind the out-of-window Б
+    expect(a.length).toBe(1);
+    expect(a[0].n).toBe(3);
+  });
   it('folds a stored flood on read and sums the counts of two pages', () => {
     const base = 1_800_000_000_000;
     const many = [];
@@ -131,6 +145,14 @@ describe('ring buffer and storage', () => {
     );
     expect(stale.length).toBe(1);
     expect(stale[0].n).toBe(3);
+    // groups that overlap but do not fit inside each other are joined, not thrown away
+    const overlap = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 240000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 360000 }],
+    );
+    expect(overlap.length).toBe(1);
+    expect(overlap[0].n).toBe(4);
+    expect(overlap[0].u).toBe(base + 360000);
     // outside the window the same text starts its own run again
     expect(
       mergeEntries(

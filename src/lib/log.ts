@@ -205,16 +205,15 @@ function sameEntry(p: LogEntry, e: LogEntry): boolean {
  */
 function foldInto(list: LogEntry[], e: LogEntry, windowMs: number): boolean {
   const end = e.u && e.u > e.t ? e.u : e.t;
-  const cutoff = e.t - windowMs;
-  // the list is chronological, so the scan stops where the window starts: a busy ring can repeat the
-  // same failure hundreds of rows apart and those repeats still belong to one line
+  // rows are ordered by their FIRST occurrence, while a folded row keeps a late last occurrence: so the
+  // walk cannot stop on an old row that is out of the window, it goes through the whole ring and skips
+  // what cannot match. A ring busy with other areas repeats one failure hundreds of rows apart.
   for (let i = list.length - 1; i >= 0; i--) {
     const p = list[i];
-    if ((p.u || p.t) < cutoff) break;
     if (!sameEntry(p, e)) continue;
     // the gap is measured to the START of the incoming run: a run that itself lasts longer than the
     // window is still continuous with what came before it and must not stay a second row
-    if (e.t - (p.u || p.t) > windowMs) return false;
+    if (e.t - (p.u || p.t) > windowMs) continue;
     p.n = Math.min(LOG_N_MAX, (p.n || 1) + (e.n || 1));
     if (end > (p.u || p.t)) p.u = end;
     if (e.t < p.t) p.t = e.t;
@@ -224,9 +223,10 @@ function foldInto(list: LogEntry[], e: LogEntry, windowMs: number): boolean {
 }
 
 /**
- * A row whose time sits strictly inside the run of another row of the same event is a stale fragment of
- * it: one page already folded that occurrence into the earlier row while the other page still carries
- * it on its own. Keeping both would count one failure twice, so the fragment goes out.
+ * A row that lies completely inside the run of another row of the same event is a stale fragment of it:
+ * one page already folded that occurrence into the earlier row while the other page still carries it on
+ * its own, and keeping both counts one failure twice. A row that starts inside the other run but keeps
+ * going past it is not a fragment - its later occurrences stay and are joined by foldList.
  */
 function dropFragments(list: LogEntry[]): LogEntry[] {
   const runs: { [k: string]: LogEntry[] } = {};
@@ -243,9 +243,11 @@ function dropFragments(list: LogEntry[]): LogEntry[] {
     const group = runs[e.l + '|' + e.a + '|' + e.x];
     let stale = false;
     if (group) {
+      const end = e.u && e.u > e.t ? e.u : e.t;
       for (let j = 0; j < group.length; j++) {
         const r = group[j];
-        if (r !== e && r.u !== undefined && e.t > r.t && e.t <= r.u) {
+        if (r === e || r.u === undefined) continue;
+        if (e.t > r.t && e.t <= r.u && end <= r.u) {
           stale = true;
           break;
         }
