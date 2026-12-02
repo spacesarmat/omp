@@ -171,13 +171,15 @@ export function transportFetch(t: HttpTransport, url: string, req: TransportRequ
 
 /**
  * Failed request -> one line: kind, status and where it went (a role or a short tag, never an address).
- * Level warn: a server that cannot be reached from a background poll is a network condition, not a failure of
- * the app, and at error level these lines pushed the real errors out of the last-30 block of every report.
+ * Timeout and network mean the device is offline or asleep - a condition, not a fault of the app, and at
+ * error level they pushed the real errors out of the last-30 block of every report. An answer with a bad
+ * status stays an error: something did respond, and wrongly.
  */
 function logFailure(url: string, e: unknown): void {
   const k = isApiError(e) ? e.kind : 'unknown';
   const st = isApiError(e) && e.status !== undefined ? ' ' + e.status : '';
-  log('warn', 'server', t('log.requestFailed', { kind: k, status: st, host: targetLabel(url) }));
+  const soft = k === 'network' || k === 'timeout';
+  log(soft ? 'warn' : 'error', 'server', t('log.requestFailed', { kind: k, status: st, host: targetLabel(url) }));
 }
 
 export function request<T>(url: string, opts: HttpOptions = {}): Promise<T> {
