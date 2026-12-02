@@ -158,7 +158,18 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
 function readQueue(): CrashReport[] {
   const raw = loadJson<unknown>(KEY, [], Array.isArray);
   if (!Array.isArray(raw)) return [];
-  return raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  const list = raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  if (settings.value.diagnostics === false && list.some((r) => r.screenshot)) {
+    // Turning diagnostics off must not leave a screenshot of the user's screen on the device waiting
+    // for the switch to come back on. Text reports stay queued; pixels do not. Done on every read, so
+    // no caller has to remember to flush first.
+    saveJson(
+      KEY,
+      list.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r)),
+    );
+    return list.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r));
+  }
+  return list;
 }
 
 /** Bounded local history that survives a successful upload, so the on-device export always has the last reports. */
@@ -211,22 +222,17 @@ function dropReport(report: CrashReport): void {
 }
 
 function drain(ctx: () => SourceContext): Promise<boolean> {
-  if (settings.value.diagnostics === false) {
-    // Retries pause while diagnostics are off, but a queued report with a picture would keep screen
-    // pixels on the device until they are turned back on. Text reports stay queued; pixels do not.
-    const stored = readQueue();
-    if (stored.some((r) => r.screenshot)) {
-      saveJson(
-        KEY,
-        stored.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r)),
-      );
-    }
-    return Promise.resolve(false);
-  }
+  if (settings.value.diagnostics === false) return Promise.resolve(false);
   const queued = readQueue();
   if (!queued.length) return Promise.resolve(true);
   const report = queued[0];
-  return withDeviceToken(ctx(), (headers) => billingPost(ctx(), '/v1/crash', crashBody(report, true), { headers, timeoutMs: 12000 }))
+  type PostResult = Awaited<ReturnType<typeof billingPost>>;
+  return withDeviceToken(ctx(), (headers) => {
+      // The token step can await a network refresh, and diagnostics may have been switched off while
+      // it was in flight. Nothing is sent then - and status 0 keeps the report queued as before.
+      if (settings.value.diagnostics === false) return Promise.resolve({ status: 0 } as PostResult);
+      return billingPost(ctx(), '/v1/crash', crashBody(report, true), { headers, timeoutMs: 12000 });
+    })
     .then((res) => {
       if (res.status !== 200) return false;
       dropReport(report);

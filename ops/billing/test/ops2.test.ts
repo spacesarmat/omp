@@ -129,10 +129,17 @@ describe('promo, crashes, beta, backup list', () => {
         Buffer.from('IEND'),
         Buffer.alloc(4),
       ]).toString('base64');
-    const png = pngWith(1, 1, true);
-    const jpeg =
+    // Byte length alone does not bound decoding: a small file can describe a huge canvas.
+    const jpegSized = (h: number, w: number) =>
       'data:image/jpeg;base64,' +
-      Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.alloc(16, 7), Buffer.from([0xff, 0xd9])]).toString('base64');
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, (h >> 8) & 0xff, h & 0xff, (w >> 8) & 0xff, w & 0xff, 0x01, 0x11, 0x00]),
+        Buffer.from([0xff, 0xfe, 0x00, 0x08]),
+        Buffer.from('filler!!'),
+        Buffer.from([0xff, 0xd9]),
+      ]).toString('base64');
+    const png = pngWith(1, 1, true);
+    const jpeg = jpegSized(120, 90);
     const shot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: png }, 40);
     const id = shot.group.id;
     const detail = crashDetail(shot.state, id);
@@ -142,6 +149,17 @@ describe('promo, crashes, beta, backup list', () => {
 
     const jpg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: jpeg }, 41);
     expect(crashShotBytes(jpg.state, jpg.group.id, crashDetail(jpg.state, jpg.group.id).occurrences[0].id).type).toBe('image/jpeg');
+
+    // Byte length alone does not bound decoding: a small file can describe a huge canvas.
+    const sizedOk = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegSized(640, 480) }, 47);
+    expect(crashShotBytes(sizedOk.state, sizedOk.group.id, crashDetail(sizedOk.state, sizedOk.group.id).occurrences[0].id).type).toBe('image/jpeg');
+    for (const [name, dims] of [
+      ['side too long', [400, 9000]],
+      ['too many pixels', [8000, 8000]],
+    ] as [string, number[]][]) {
+      const st = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegSized(dims[0], dims[1]) }, 48);
+      expect(crashShotBytes(st.state, st.group.id, crashDetail(st.state, st.group.id).occurrences[0].id), name).toBeNull();
+    }
 
     // Well-formed chunks but no pixels: not an image a browser can show.
     for (const [name, broken] of [

@@ -659,15 +659,15 @@ async function sendCrashLog(ctx) {
 
 /** The picture of one report, only if it really decodes to PNG or JPEG. Never a text page. */
 async function sendCrashShot(ctx) {
-  // Screen pixels go only to a full administrator. Read-only sessions keep the existing crash text,
-  // which never included an image of the device.
-  if (ctx.readOnly) {
-    ctx.json(ctx.res, 403, { ok: false, error: 'read_only' });
-    return true;
-  }
   const id = ctx.url.searchParams.get('id') || '';
   const reportId = ctx.url.searchParams.get('reportId') || '';
   const state = await ctx.store.read();
+  // ctx.readOnly is a property of the whole deployment, not of the signed-in person: the identity
+  // check is the same role gate the POST routes use. Readers keep the crash text, never screen pixels.
+  if (ctx.readOnly || roleOf(state.settings, ctx.adminOf(ctx.req)) !== 'full') {
+    ctx.json(ctx.res, 403, { ok: false, error: 'reader' });
+    return true;
+  }
   const shot = crashShotBytes(state, id, reportId);
   if (!shot) {
     ctx.send(ctx.res, 404, 'нет снимка', { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });

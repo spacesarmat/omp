@@ -210,9 +210,44 @@ export function crashDetail(state, id) {
 }
 
 /**
+ * Height and width from a JPEG SOF marker, or null. Byte length alone does not bound what the browser
+ * has to decode: a small file can describe a huge canvas.
+ * @returns {{w: number, h: number}|null}
+ */
+function jpegDims(buf) {
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = buf[i + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) return null;
+    // C0..CF except C4 (DHT), C8 (JPG) and CC (DAC) are start-of-frame segments.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    }
+    i += 2 + len;
+  }
+  return null;
+}
+
+/** Decoded pixel budget for an untrusted image that an administrator's browser has to render. */
+const SHOT_MAX_PIXELS = 20 * 1000 * 1000;
+const SHOT_MAX_SIDE = 8192;
+
+function withinBudget(w, h) {
+  return w > 0 && h > 0 && w <= SHOT_MAX_SIDE && h <= SHOT_MAX_SIDE && w * h <= SHOT_MAX_PIXELS;
+}
+/**
  * A stored screenshot as image bytes. The field is a data URL from the device, so nothing is served
- * before the payload actually decodes to a PNG or a JPEG: an admin page must not be able to render
- * arbitrary bytes the phone sent as an image.
+ * before the payload actually decodes to a PNG or a JPEG within the pixel budget: an admin page must
+ * not render arbitrary bytes or an image of an absurd size that the phone sent.
  * @returns {{buf: Buffer, type: string}|null}
  */
 export function crashShotBytes(state, groupId, reportId) {
@@ -241,15 +276,14 @@ export function crashShotBytes(state, groupId, reportId) {
     buf.readUInt32BE(0) === 0x89504e47 &&
     buf.readUInt32BE(4) === 0x0d0a1a0a &&
     buf.toString('latin1', 12, 16) === 'IHDR' &&
-    buf.readUInt32BE(16) > 0 &&
-    buf.readUInt32BE(20) > 0 &&
-    buf.readUInt32BE(16) <= 8192 &&
-    buf.readUInt32BE(20) <= 8192 &&
     buf.includes('IDAT', 0, 'latin1') &&
     buf.includes('IEND', buf.length - 16, 'latin1');
+  if (png && withinBudget(buf.readUInt32BE(16), buf.readUInt32BE(20))) return { buf, type: 'image/png' };
   const jpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff && buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
-  if (png) return { buf, type: 'image/png' };
-  if (jpeg) return { buf, type: 'image/jpeg' };
+  if (jpeg) {
+    const dims = jpegDims(buf);
+    if (dims && withinBudget(dims.w, dims.h)) return { buf, type: 'image/jpeg' };
+  }
   return null;
 }
 

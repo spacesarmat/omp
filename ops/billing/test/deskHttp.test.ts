@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/server.mjs';
 import { emptyState } from '../src/state.mjs';
-import { issueCliAdminLogin } from '../src/logic.mjs';
+import { issueCliAdminLogin, startAdminPanelLogin, confirmAdminPanelLogin } from '../src/logic.mjs';
 import { rememberPreview, resetDeskHttp } from '../src/deskHttp.mjs';
 
 function memoryStore() {
@@ -317,15 +317,25 @@ describe('desk http', () => {
     const anon = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id);
     expect(anon.status).toBe(401);
 
-    // A read-only administrator session may read the crash text but not the screen pixels.
+    // A reader account on a normal deployment may read the crash text but must not download screen
+    // pixels. ctx.readOnly is a deployment flag, so the role behind the session is what is checked.
+    const started = await store.update((s) => startAdminPanelLogin(s, { now: Date.now() }));
+    const token = (started as { token: string }).token;
+    await store.update((s) => confirmAdminPanelLogin(s, { token, telegramId: '55', now: Date.now() }));
+    const panel = await call(app, 'GET', '/admin/login/telegram/status?token=' + encodeURIComponent(token));
+    const readerCookie = String(panel.headers['set-cookie'] || '').split(';')[0];
+    expect(readerCookie).toContain('omp_admin=');
+    const readerShot = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: readerCookie });
+    expect(readerShot.status).toBe(403);
+    const readerLog = await call(app, 'GET', '/admin/api/crashes/log?id=' + group.id, { cookie: readerCookie });
+    expect(readerLog.status).toBe(200);
+
+    // The deployment-wide read-only mode keeps blocking the route as well.
     const roIssued = await store.update((s) => issueCliAdminLogin(s, { now: Date.now() }));
     const roApp = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }), { readOnly: true });
     const roOnce = await call(roApp, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((roIssued as { token: string }).token)));
-    const roCookie = String(roOnce.headers['set-cookie'] || '');
-    const roShot = await call(roApp, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: roCookie });
+    const roShot = await call(roApp, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: String(roOnce.headers['set-cookie'] || '') });
     expect(roShot.status).toBe(403);
-    const roLog = await call(roApp, 'GET', '/admin/api/crashes/log?id=' + group.id, { cookie: roCookie });
-    expect(roLog.status).toBe(200);
   });
 
   it('records the signed-in admin on a credit', async () => {
