@@ -17,15 +17,16 @@ const RUN_BAD = new Set(['failure', 'cancelled', 'timed_out', 'startup_failure']
 /**
  * A pull request opened with GITHUB_TOKEN also gets pull_request runs of the same workflows, and those
  * sit in "action_required" until a human approves them. They never finish on their own, so counting them
- * as a run that must turn green parks the gate until its own deadline kills the release. The runs this
- * workflow dispatches itself are the ones we care about.
+ * as a run that must turn green parks the gate until its own deadline kills the release.
  */
 const RUN_PARKED = new Set(['action_required']);
+const DISPATCHED = 'workflow_dispatch';
 
 /**
  * Each expected workflow name must have a completed success and no failed run.
- * A missing or still running workflow waits. Runs parked on approval are ignored once
- * that same workflow has produced a success on this commit.
+ * A missing or still running workflow waits. Runs parked on approval are ignored, and the
+ * success that lets the gate pass must come from the run this workflow dispatched itself, so a
+ * same-named run that happens to be green for another reason cannot stand in for the real check.
  * @returns {'pass'|'fail'|'wait'}
  */
 export function runsVerdict(runs, expected) {
@@ -39,6 +40,7 @@ export function runsVerdict(runs, expected) {
     const active = group.filter((r) => !RUN_PARKED.has(r.conclusion));
     if (!active.length) return 'wait';
     if (active.some((r) => r.status !== 'completed' || r.conclusion !== 'success')) return 'wait';
+    if (!active.some((r) => r.event === DISPATCHED)) return 'wait';
   }
   return 'pass';
 }

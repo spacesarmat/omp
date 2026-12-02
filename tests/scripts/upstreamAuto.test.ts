@@ -49,10 +49,10 @@ describe('upstream auto-merge gate', () => {
   });
 
   it('waits until every dispatched workflow has succeeded', () => {
-    const ci = { name: 'CI', status: 'completed', conclusion: 'success' };
-    const desktopWait = { name: 'Desktop', status: 'in_progress', conclusion: '' };
-    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success' };
-    const desktopBad = { name: 'Desktop', status: 'completed', conclusion: 'failure' };
+    const ci = { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopWait = { name: 'Desktop', status: 'in_progress', conclusion: '', event: 'workflow_dispatch' };
+    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopBad = { name: 'Desktop', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch' };
     expect(runsVerdict([ci], ['CI', 'Desktop'])).toBe('wait');
     expect(runsVerdict([ci, desktopWait], ['CI', 'Desktop'])).toBe('wait');
     expect(runsVerdict([ci, desktopBad], ['CI', 'Desktop'])).toBe('fail');
@@ -63,17 +63,30 @@ describe('upstream auto-merge gate', () => {
   it('ignores runs parked on approval once the same workflow succeeded', () => {
     // The shape of PR 576: pull_request twins of CI and Desktop waiting on a human approval,
     // plus the runs the update workflow dispatched itself.
-    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required' };
-    const parkedDesktop = { name: 'Desktop', status: 'completed', conclusion: 'action_required' };
-    const ciOk = { name: 'CI', status: 'completed', conclusion: 'success' };
-    const desktopQueued = { name: 'Desktop', status: 'queued', conclusion: '' };
-    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success' };
+    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const parkedDesktop = { name: 'Desktop', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const ciOk = { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopQueued = { name: 'Desktop', status: 'queued', conclusion: '', event: 'workflow_dispatch' };
+    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
     expect(runsVerdict([parked, parkedDesktop, desktopQueued, ciOk], ['CI', 'Desktop'])).toBe('wait');
     expect(runsVerdict([parked, parkedDesktop, desktopOk, ciOk], ['CI', 'Desktop'])).toBe('pass');
     // With nothing dispatched yet, parked runs alone must not look like a green light.
     expect(runsVerdict([parked, parkedDesktop], ['CI', 'Desktop'])).toBe('wait');
     // A real failure still wins over an ignoring rule.
-    expect(runsVerdict([parked, { name: 'CI', status: 'completed', conclusion: 'failure' }], ['CI'])).toBe('fail');
+    expect(runsVerdict([parked, { name: 'CI', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch' }], ['CI'])).toBe('fail');
+  });
+
+  it('needs the success to come from the run the updater dispatched', () => {
+    // A green same-named run of another event must not stand in for the dispatched check: coverage
+    // differs per event, and the workflow always starts CI and Desktop itself right before this gate.
+    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const pushed = { name: 'CI', status: 'completed', conclusion: 'success', event: 'push' };
+    const scheduled = { name: 'CI', status: 'completed', conclusion: 'success', event: 'schedule' };
+    expect(runsVerdict([parked, pushed], ['CI'])).toBe('wait');
+    expect(runsVerdict([scheduled], ['CI'])).toBe('wait');
+    expect(runsVerdict([parked, pushed, { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' }], ['CI'])).toBe('pass');
+    // The dispatched run alone is enough, no parked twin has to be present at all.
+    expect(runsVerdict([{ name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' }], ['CI'])).toBe('pass');
   });
 });
 

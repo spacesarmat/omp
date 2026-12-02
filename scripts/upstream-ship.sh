@@ -19,7 +19,7 @@ deadline=$((SECONDS + 45 * 60))
 verdict="wait"
 while [ "$SECONDS" -lt "$deadline" ]; do
   set +e
-  json=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --json name,conclusion,status,headSha 2>/dev/null)
+  json=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --json name,conclusion,status,headSha,event 2>/dev/null)
   set -e
   if [ -z "${json:-}" ]; then
     json='[]'
