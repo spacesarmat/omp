@@ -114,7 +114,7 @@ export function recordFindings(state, accountId, report, now) {
       const rows = c.rows || [];
       return rows.length > 0 && rows.some((r) => !ids.has(r.subId));
     });
-    const off = { ...(b.off || {}) };
+    const off = Object.assign(Object.create(null), b.off || {});
     ids.forEach((id) => {
       off[id] = now;
     });
@@ -131,9 +131,13 @@ export function recordFindings(state, accountId, report, now) {
   }
   b.rows = trimRows(b.rows);
   if (report.notify === true) {
-    // the switch is on again: the subscription may queue and retry from now
-    const off = { ...(b.off || {}) };
-    (report.subIds || []).forEach((id) => delete off[id]);
+    // the mark stays on purpose: it is what stops a letter that was in flight during the cancellation
+    // from returning after the switch is turned back on. Rows reported later have seen > mark and are
+    // announced again; only marks older than the finding horizon are dropped.
+    const off = Object.assign(Object.create(null), b.off || {});
+    Object.keys(off).forEach((id) => {
+      if (now - off[id] > STALE_MS) delete off[id];
+    });
     b.off = off;
   }
   if (!added && all[accountId]) return state;
@@ -153,6 +157,20 @@ export function countNew(state, accountId, report) {
 }
 
 /**
+ * True when a row predates the moment the person switched this subscription off. The mark survives the
+ * switch coming back on: a letter that was still in flight during the cancellation must not rejoin the
+ * queue it was cancelled out of, while rows reported afterwards are announced again. The own-property
+ * check matters - a subscriptionId of "constructor" would otherwise meet Object.prototype and silence a
+ * live subscription forever.
+ */
+function cancelledBefore(b, row) {
+  const off = b.off;
+  if (!off || !Object.prototype.hasOwnProperty.call(off, row.subId)) return false;
+  const mark = off[row.subId];
+  return typeof mark === 'number' && (row.seen || 0) <= mark;
+}
+
+/**
  * What may be sent now: one entry per account, at most BATCH_MAX finds, never earlier than SEND_MIN_MS after
  * the previous notice, and only for a person whose subscription is active and who linked Telegram. `isActive`
  * comes from the caller (bot.mjs knows the paid state), so this module stays free of billing internals.
@@ -168,7 +186,7 @@ export function planNotifies(state, now, isActive) {
     if (!b || !b.rows.length) continue;
     if (b.lastSent && now - b.lastSent < SEND_MIN_MS) continue;
     if (typeof isActive === 'function' && !isActive(acc.id)) continue;
-    const fresh = b.rows.filter((r) => (!r.at || now - r.at <= STALE_MS) && !(b.off && b.off[r.subId]));
+    const fresh = b.rows.filter((r) => (!r.at || now - r.at <= STALE_MS) && !cancelledBefore(b, r));
     if (!fresh.length) continue;
     // one subscription per message: a letter that mixes two searches would name the wrong one.
     // Object.create(null): a reported subscriptionId of "constructor" must not meet an inherited method
@@ -283,7 +301,7 @@ export function finishNotice(state, claim, ok, now) {
   delete retries[batch];
   if (!ok) {
     const tries = (claim.tries || 0) + 1;
-    const fresh = (claim.rows || []).filter((r) => (!r.at || now - r.at <= STALE_MS) && !(b.off && b.off[r.subId]));
+    const fresh = (claim.rows || []).filter((r) => (!r.at || now - r.at <= STALE_MS) && !cancelledBefore(b, r));
     if (tries < SEND_TRIES && fresh.length) {
       const known = new Set(next.rows.map((r) => r.subId + '|' + r.hash));
       next.rows = trimRows(fresh.filter((r) => !known.has(r.subId + '|' + r.hash)).concat(next.rows));
@@ -316,7 +334,7 @@ export function releaseStaleClaims(state, now) {
       continue;
     }
     const rows = stuck.reduce((acc, c) => acc.concat(c.rows || []), b.rows);
-    const live = rows.filter((r) => !(b.off && b.off[r.subId]));
+    const live = rows.filter((r) => !cancelledBefore(b, r));
     next[id] = { ...b, claims: b.claims.filter((c) => now - c.at <= SEND_MIN_MS), rows: trimRows(live), lastSent: 0 };
     changed = true;
   }
