@@ -162,6 +162,84 @@ export function dropStale(state, now) {
   return changed ? { ...state, subsFindings: next } : state;
 }
 
+/** How many times one batch may be retried after Telegram refused it. */
+export const SEND_TRIES = 3;
+
+/**
+ * Claims what must be sent now: the rows leave the queue into `claims`, and `lastSent` starts the pause,
+ * so a second tick or a restart cannot send the same finds twice. The caller sends and then confirms or
+ * releases each claim - the same order the subscription reminders use.
+ */
+export function claimNotices(state, now, isActive) {
+  const plan = planNotifies(state, now, isActive);
+  if (!plan.length) return { state, list: [] };
+  const all = { ...(state.subsFindings || {}) };
+  const list = [];
+  for (const item of plan) {
+    const b = all[item.accountId] || { rows: [], lastSent: 0 };
+    const sent = new Set(item.rows.map((r) => r.subId + '|' + r.hash));
+    b.rows = b.rows.filter((r) => !sent.has(r.subId + '|' + r.hash));
+    const claim = {
+      accountId: item.accountId,
+      chatId: item.chatId,
+      lang: item.lang,
+      rows: item.rows,
+      text: formatNotice(item.rows, item.lang),
+      at: now,
+      tries: 0,
+    };
+    b.claims = (b.claims || []).concat([claim]);
+    b.lastSent = now;
+    all[item.accountId] = b;
+    list.push(claim);
+  }
+  return { state: { ...state, subsFindings: all }, list };
+}
+
+/**
+ * A delivered claim disappears with its rows. A refused one comes back to the queue (unless it went stale
+ * or the retries ran out) and the pause is lifted, so the next tick may try again.
+ */
+export function finishNotice(state, claim, ok, now) {
+  const all = state.subsFindings || {};
+  const b = all[claim.accountId];
+  if (!b) return state;
+  const next = { ...b, claims: (b.claims || []).filter((c) => c !== claim && !(c.at === claim.at && c.chatId === claim.chatId)) };
+  if (!ok) {
+    const tries = (claim.tries || 0) + 1;
+    const fresh = (claim.rows || []).filter((r) => !r.at || now - r.at <= STALE_MS);
+    if (tries < SEND_TRIES && fresh.length) {
+      const known = new Set(next.rows.map((r) => r.subId + '|' + r.hash));
+      next.rows = trimRows(fresh.filter((r) => !known.has(r.subId + '|' + r.hash)).concat(next.rows));
+      next.lastSent = 0;
+    }
+  }
+  return { ...state, subsFindings: { ...all, [claim.accountId]: next } };
+}
+
+/** A batch left claimed by a crash (the process died between claim and send) returns to the queue. */
+export function releaseStaleClaims(state, now) {
+  const all = state.subsFindings || {};
+  let changed = false;
+  const next = {};
+  for (const id of Object.keys(all)) {
+    const b = all[id];
+    if (!b || !Array.isArray(b.claims) || !b.claims.length) {
+      next[id] = b;
+      continue;
+    }
+    const stuck = b.claims.filter((c) => now - c.at > SEND_MIN_MS);
+    if (!stuck.length) {
+      next[id] = b;
+      continue;
+    }
+    const rows = stuck.reduce((acc, c) => acc.concat(c.rows || []), b.rows);
+    next[id] = { ...b, claims: b.claims.filter((c) => now - c.at <= SEND_MIN_MS), rows: trimRows(rows), lastSent: 0 };
+    changed = true;
+  }
+  return changed ? { ...state, subsFindings: next } : state;
+}
+
 const TEXT = {
   ru: { head: 'Новое по подписке', from: 'подписка', more: 'и ещё' },
   en: { head: 'New for your subscription', from: 'subscription', more: 'and' },
