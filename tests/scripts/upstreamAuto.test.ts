@@ -59,6 +59,22 @@ describe('upstream auto-merge gate', () => {
     expect(runsVerdict([ci, desktopOk], ['CI', 'Desktop'])).toBe('pass');
     expect(runsVerdict([ci], ['CI'])).toBe('pass');
   });
+
+  it('ignores runs parked on approval once the same workflow succeeded', () => {
+    // The shape of PR 576: pull_request twins of CI and Desktop waiting on a human approval,
+    // plus the runs the update workflow dispatched itself.
+    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required' };
+    const parkedDesktop = { name: 'Desktop', status: 'completed', conclusion: 'action_required' };
+    const ciOk = { name: 'CI', status: 'completed', conclusion: 'success' };
+    const desktopQueued = { name: 'Desktop', status: 'queued', conclusion: '' };
+    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success' };
+    expect(runsVerdict([parked, parkedDesktop, desktopQueued, ciOk], ['CI', 'Desktop'])).toBe('wait');
+    expect(runsVerdict([parked, parkedDesktop, desktopOk, ciOk], ['CI', 'Desktop'])).toBe('pass');
+    // With nothing dispatched yet, parked runs alone must not look like a green light.
+    expect(runsVerdict([parked, parkedDesktop], ['CI', 'Desktop'])).toBe('wait');
+    // A real failure still wins over an ignoring rule.
+    expect(runsVerdict([parked, { name: 'CI', status: 'completed', conclusion: 'failure' }], ['CI'])).toBe('fail');
+  });
 });
 
 describe('upstream ship script', () => {
