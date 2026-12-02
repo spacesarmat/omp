@@ -1,0 +1,137 @@
+import { describe, it, expect } from 'vitest';
+import {
+  BATCH_MAX,
+  FINDINGS_CAP,
+  SEND_MIN_MS,
+  STALE_MS,
+  countNew,
+  dropStale,
+  formatNotice,
+  markSent,
+  parseReport,
+  planNotifies,
+  recordFindings,
+} from '../src/subsFindings.mjs';
+
+const H = 'a'.repeat(40);
+const H2 = 'b'.repeat(40);
+const now = 1_800_000_000_000;
+const report = (over = {}) => ({
+  deviceId: 'dev-1',
+  subscriptionId: 's1',
+  notifyTelegram: true,
+  query: 'тест',
+  items: [{ infohash: H, title: 'Раздача  1080p', quality: 'WEB-DL', size: 5_000_000_000, seeders: 12, at: now }],
+  ...over,
+});
+
+describe('parseReport', () => {
+  it('accepts a real find and trims junk around it', () => {
+    const r = parseReport(report());
+    expect(r.ok).toBe(true);
+    expect(r.notify).toBe(true);
+    expect(r.rows[0]).toMatchObject({ hash: H, title: 'Раздача 1080p', subId: 's1', quality: 'WEB-DL', device: 'dev-1' });
+    expect(r.rows[0].size).toBe(5_000_000_000);
+  });
+  it('rejects what cannot be trusted', () => {
+    expect(parseReport(null).error).toBe('bad_body');
+    expect(parseReport({ items: [] }).error).toBe('bad_subscription');
+    expect(parseReport({ subscriptionId: 's1' }).error).toBe('bad_items');
+    expect(parseReport(report({ items: [{ infohash: 'nope', title: 'X' }] })).error).toBe('no_items');
+    expect(parseReport(report({ items: [{ infohash: H, title: '   ' }] })).error).toBe('no_items');
+    expect(parseReport(report({ items: [{ infohash: H.toUpperCase(), title: 'ok' }] })).rows[0].hash).toBe(H);
+  });
+  it('drops control characters and caps sizes', () => {
+    const r = parseReport(report({ items: [{ infohash: H, title: 'а\r\nб', size: -1, seeders: 1.7, at: 0 }] }));
+    expect(r.rows[0].title).toBe('а б');
+    expect(r.rows[0].size).toBe(0);
+    expect(r.rows[0].seeders).toBe(1);
+    expect(r.rows[0].at).toBe(0);
+    const many = parseReport(report({ items: Array.from({ length: FINDINGS_CAP + 20 }, (_, i) => ({ infohash: i.toString(16).padStart(40, '0'), title: 't' + i })) }));
+    expect(many.rows.length).toBeLessThanOrEqual(FINDINGS_CAP);
+  });
+});
+
+describe('recordFindings', () => {
+  it('stores a find once per subscription and infohash', () => {
+    let s = recordFindings({}, 'acc', parseReport(report()), now);
+    expect(s.subsFindings.acc.rows.length).toBe(1);
+    s = recordFindings(s, 'acc', parseReport(report()), now + 1000);
+    expect(s.subsFindings.acc.rows.length).toBe(1);
+    const second = parseReport(report({ items: [{ infohash: H2, title: 'Вторая' }] }));
+    expect(countNew(s, 'acc', second)).toBe(1);
+    s = recordFindings(s, 'acc', second, now + 2000);
+    expect(s.subsFindings.acc.rows.length).toBe(2);
+  });
+  it('keeps the newest rows when the queue overflows', () => {
+    let s = {};
+    for (let i = 0; i < FINDINGS_CAP + 10; i++) {
+      s = recordFindings(s, 'acc', parseReport(report({ items: [{ infohash: i.toString(16).padStart(40, '0'), title: 't' + i }] })), now + i);
+    }
+    const rows = s.subsFindings.acc.rows;
+    expect(rows.length).toBe(FINDINGS_CAP);
+    expect(rows[0].title).toBe('t10');
+    expect(rows[rows.length - 1].title).toBe('t' + (FINDINGS_CAP + 9));
+  });
+  it('a switched-off subscription stops being announced', () => {
+    let s = recordFindings({}, 'acc', parseReport(report({ notifyTelegram: false })), now);
+    expect(s.subsFindings.acc.notify).toBe(false);
+    s = recordFindings(s, 'acc', parseReport(report({ notifyTelegram: true })), now + 1);
+    expect(s.subsFindings.acc.notify).toBe(false);
+    const t = recordFindings({}, 'acc', parseReport(report({ notifyTelegram: true })), now);
+    expect(t.subsFindings.acc.notify).toBe(true);
+  });
+});
+
+const account = (over = {}) => ({ id: 'acc', telegramId: '55', lang: 'ru', ...over });
+const state = (b) => ({ accounts: [account()], subsFindings: { acc: b } });
+
+describe('planNotifies', () => {
+  it('needs a linked Telegram, the flag on, and rows', () => {
+    const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];
+    expect(planNotifies(state({ rows, notify: true, lastSent: 0 }), now, () => true).length).toBe(1);
+    expect(planNotifies({ accounts: [{ id: 'acc' }], subsFindings: { acc: { rows, notify: true } } }, now, () => true)).toEqual([]);
+    expect(planNotifies(state({ rows, notify: false }), now, () => true)).toEqual([]);
+    expect(planNotifies(state({ rows: [], notify: true }), now, () => true)).toEqual([]);
+  });
+  it('respects the send interval and the subscription state', () => {
+    const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];
+    expect(planNotifies(state({ rows, notify: true, lastSent: now - 1000 }), now, () => true)).toEqual([]);
+    expect(planNotifies(state({ rows, notify: true, lastSent: now - SEND_MIN_MS }), now, () => true).length).toBe(1);
+    expect(planNotifies(state({ rows, notify: true, lastSent: 0 }), now, () => false)).toEqual([]);
+  });
+  it('drops stale finds and caps a batch', () => {
+    const old = [{ subId: 's1', hash: H, title: 'давно', at: now - STALE_MS - 1 }];
+    expect(planNotifies(state({ rows: old, notify: true, lastSent: 0 }), now, () => true)).toEqual([]);
+    const many = Array.from({ length: BATCH_MAX + 3 }, (_, i) => ({ subId: 's1', hash: i.toString(16).padStart(40, '0'), title: 't' + i, at: now }));
+    const plan = planNotifies(state({ rows: many, notify: true, lastSent: 0 }), now, () => true);
+    expect(plan[0].rows.length).toBe(BATCH_MAX);
+    expect(plan[0].chatId).toBe('55');
+    expect(plan[0].lang).toBe('ru');
+  });
+  it('markSent removes exactly what was sent and starts the pause', () => {
+    const rows = [{ subId: 's1', hash: H, title: 'a', at: now }, { subId: 's1', hash: H2, title: 'b', at: now }];
+    const s = markSent(state({ rows, notify: true, lastSent: 0 }), 'acc', [rows[0]], now);
+    expect(s.subsFindings.acc.rows.map((r) => r.hash)).toEqual([H2]);
+    expect(s.subsFindings.acc.lastSent).toBe(now);
+  });
+  it('dropStale rewrites only what changed', () => {
+    const s = state({ rows: [{ subId: 's1', hash: H, title: 'a', at: now - STALE_MS - 1 }, { subId: 's1', hash: H2, title: 'b', at: now }], notify: true });
+    const next = dropStale(s, now);
+    expect(next.subsFindings.acc.rows.map((r) => r.hash)).toEqual([H2]);
+    expect(dropStale(next, now)).toBe(next);
+  });
+});
+
+describe('formatNotice', () => {
+  const rows = [{ subId: 's1', hash: H, title: 'Раздача', quality: 'WEB-DL', size: 5_000_000_000, subQuery: 'тест' }];
+  it('writes a line per find in Russian', () => {
+    const text = formatNotice(rows, 'ru');
+    expect(text.split('\n')[0]).toBe('Новое по подписке: тест');
+    expect(text).toContain('- Раздача (WEB-DL, 4.7 GB)');
+  });
+  it('falls back to English for an unknown language', () => {
+    expect(formatNotice([{ subId: 's1', hash: H, title: 'X' }], 'kk').split('\n')[0]).toBe('New for your subscription');
+    expect(formatNotice(rows, 'en')).toContain('- Раздача (WEB-DL, 4.7 GB)');
+  });
+});

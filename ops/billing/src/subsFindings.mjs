@@ -1,0 +1,180 @@
+/**
+ * Monitor findings reported by devices, and the queue of Telegram notices for them.
+ *
+ * A subscription check runs on the device (the phone searches through the person's own sources), so the server
+ * learns about a new find only when a device reports it. This module owns that data: what was reported, what is
+ * still waiting for a notice, and what may be sent now. It is pure - no HTTP, no bot call, no Postgres: the
+ * endpoint stores the result through ctx.store.update, the bot loop asks it for a plan and sends with
+ * sendMessage only.
+ *
+ * Permission is the subscription's own flag (`notifyTelegram`) plus a linked Telegram account plus an active
+ * subscription: nothing is sent to a person who did not turn it on, and an expired subscription goes silent.
+ */
+
+/** Reports kept per account; the oldest fall out when it overflows. */
+export const FINDINGS_CAP = 40;
+/** One notice carries at most this many finds; the rest wait for the next tick. */
+export const BATCH_MAX = 5;
+/** A person is not written to more often than this. */
+export const SEND_MIN_MS = 30 * 60 * 1000;
+/** A find older than this is dropped unsent (a week of silence means the person moved on). */
+export const STALE_MS = 7 * 24 * 60 * 60 * 1000;
+/** An infohash is 40 hex characters; anything longer is a client bug or an attack. */
+const HASH_MAX = 64;
+
+function cleanText(v, max) {
+  // control characters become spaces (a tracker title carries \r\n), and a run of spaces collapses:
+  // «Раздача  1080p» and «а\r\nб» must reach the message as one clean gap
+  return String(v == null ? '' : v)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+function validHash(v) {
+  const h = cleanText(v, HASH_MAX).toLowerCase();
+  return /^[0-9a-f]{40}$/.test(h) ? h : '';
+}
+
+/**
+ * Validates one device report: {deviceId, subscriptionId, notifyTelegram, items: [{infohash, title, ...}]}.
+ * Returns {ok, rows, error} - a rejected report never reaches the state.
+ */
+export function parseReport(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad_body' };
+  const subId = cleanText(body.subscriptionId, 64);
+  if (!subId) return { ok: false, error: 'bad_subscription' };
+  if (!Array.isArray(body.items)) return { ok: false, error: 'bad_items' };
+  const notify = body.notifyTelegram === true;
+  const rows = [];
+  for (const item of body.items.slice(0, FINDINGS_CAP)) {
+    const hash = item ? validHash(item.infohash) : '';
+    const title = item ? cleanText(item.title, 200) : '';
+    if (!hash || !title) continue;
+    rows.push({
+      hash,
+      title,
+      subId,
+      subQuery: cleanText(item.query || body.query, 120),
+      quality: cleanText(item.quality, 40),
+      size: Number.isFinite(item.size) && item.size > 0 ? Math.trunc(item.size) : 0,
+      seeders: Number.isFinite(item.seeders) && item.seeders >= 0 ? Math.trunc(item.seeders) : -1,
+      device: cleanText(body.deviceId, 128),
+      at: Number.isFinite(item.at) && item.at > 0 ? Math.trunc(item.at) : 0,
+    });
+  }
+  if (!rows.length) return { ok: false, error: 'no_items' };
+  return { ok: true, rows, notify };
+}
+
+function bucket(state, accountId) {
+  const cur = state.subsFindings && state.subsFindings[accountId];
+  if (cur && Array.isArray(cur.rows)) return cur;
+  return { rows: [], lastSent: 0 };
+}
+
+function trimRows(rows) {
+  return rows.length > FINDINGS_CAP ? rows.slice(rows.length - FINDINGS_CAP) : rows;
+}
+
+/**
+ * Stores reported finds for an account. The same infohash of the same subscription is kept once (the device
+ * re-runs a check and reports again; several devices of one person report the same find). Reports with
+ * notifyTelegram=false only refresh the flag: a subscription the person turned off must not be announced.
+ */
+export function recordFindings(state, accountId, report, now) {
+  if (!accountId) return state;
+  const all = state.subsFindings || {};
+  const b = bucket(state, accountId);
+  const known = new Set(b.rows.map((r) => r.subId + '|' + r.hash));
+  let added = 0;
+  for (const row of report.rows) {
+    const key = row.subId + '|' + row.hash;
+    if (known.has(key)) continue;
+    known.add(key);
+    b.rows.push({ ...row, seen: now });
+    added++;
+  }
+  b.rows = trimRows(b.rows);
+  if (report.notify === false) b.notify = false;
+  else if (report.notify === true && b.notify !== false) b.notify = true;
+  if (!added && b.notify !== undefined && all[accountId]) return state;
+  return { ...state, subsFindings: { ...all, [accountId]: b } };
+}
+
+/** The same account+hash again is a duplicate; returns how many rows of this report were new. */
+export function countNew(state, accountId, report) {
+  const b = bucket(state, accountId);
+  const known = new Set(b.rows.map((r) => r.subId + '|' + r.hash));
+  return report.rows.filter((r) => !known.has(r.subId + '|' + r.hash)).length;
+}
+
+/**
+ * What may be sent now: one entry per account, at most BATCH_MAX finds, never earlier than SEND_MIN_MS after
+ * the previous notice, and only for a person whose subscription is active and who linked Telegram. `isActive`
+ * comes from the caller (bot.mjs knows the paid state), so this module stays free of billing internals.
+ */
+export function planNotifies(state, now, isActive) {
+  const all = state.subsFindings || {};
+  const accounts = state.accounts || [];
+  const plan = [];
+  for (const acc of accounts) {
+    const chatId = acc && acc.telegramId ? String(acc.telegramId) : '';
+    if (!chatId) continue;
+    const b = all[acc.id];
+    if (!b || !b.rows.length) continue;
+    if (b.notify === false) continue;
+    if (b.lastSent && now - b.lastSent < SEND_MIN_MS) continue;
+    if (typeof isActive === 'function' && !isActive(acc.id)) continue;
+    const fresh = b.rows.filter((r) => !r.at || now - r.at <= STALE_MS);
+    if (!fresh.length) continue;
+    plan.push({ accountId: acc.id, chatId, lang: acc.lang || 'ru', rows: fresh.slice(0, BATCH_MAX) });
+  }
+  return plan;
+}
+
+/** Marks a sent batch: those rows leave the queue, and the send interval starts over. */
+export function markSent(state, accountId, rows, now) {
+  const all = state.subsFindings || {};
+  const b = bucket(state, accountId);
+  const sent = new Set(rows.map((r) => r.subId + '|' + r.hash));
+  b.rows = b.rows.filter((r) => !sent.has(r.subId + '|' + r.hash));
+  b.lastSent = now;
+  return { ...state, subsFindings: { ...all, [accountId]: b } };
+}
+
+/** Drops everything older than STALE_MS (a device that went offline must not be shouted at later). */
+export function dropStale(state, now) {
+  const all = state.subsFindings || {};
+  let changed = false;
+  const next = {};
+  for (const id of Object.keys(all)) {
+    const b = all[id];
+    if (!b || !Array.isArray(b.rows)) continue;
+    const rows = b.rows.filter((r) => !r.at || now - r.at <= STALE_MS);
+    if (rows.length === b.rows.length) next[id] = b;
+    else {
+      next[id] = { ...b, rows };
+      changed = true;
+    }
+  }
+  return changed ? { ...state, subsFindings: next } : state;
+}
+
+const TEXT = {
+  ru: { head: 'Новое по подписке', from: 'подписка', more: 'и ещё' },
+  en: { head: 'New for your subscription', from: 'subscription', more: 'and' },
+};
+
+/** Message text: one line per find. Only ru and en for now - any other language falls back to English. */
+export function formatNotice(rows, lang) {
+  const t = TEXT[lang] || TEXT.en;
+  const lines = rows.map((r) => {
+    const bits = [r.quality, r.size ? Math.round(r.size / 1073741824 * 10) / 10 + ' GB' : ''].filter(Boolean);
+    return '- ' + r.title + (bits.length ? ' (' + bits.join(', ') + ')' : '');
+  });
+  const head = t.head + (rows[0] && rows[0].subQuery ? ': ' + rows[0].subQuery : '');
+  const extra = rows.length < FINDINGS_CAP - BATCH_MAX ? '' : ' (' + t.more + ' ' + (FINDINGS_CAP - BATCH_MAX) + ')';
+  return head + '\n' + lines.join('\n') + extra;
+}
