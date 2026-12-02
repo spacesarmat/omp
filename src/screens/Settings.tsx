@@ -24,7 +24,7 @@ import { extendDevMode } from '../platform/devmode';
 import { HB_REPO_URL, updateTitle } from '../lib/updateInfo';
 import { platformKind } from '../platform/env';
 import { STORE_BUILD } from '../storeMode';
-import { logEntries, clearLog, logVersion, logTime, levelLabel, areaLabel } from '../lib/log';
+import { logEntries, clearLog, logVersion, logTime, levelLabel, areaLabel, lastSeen, repeatSuffix, recentEntries } from '../lib/log';
 import { clearCrashReports } from '../report/crash';
 import { cacheOptions, preloadOptions, readaheadOptions, connsOptions, rateOptions, disconnectOptions, withCurrent } from '../lib/serverSettingsOptions';
 import { t, LANGS, type LanguageSetting } from '../i18n';
@@ -127,7 +127,7 @@ function VideoPlayerSection() {
 /** The last entries of the error log, newest first (read-only; the full log with sharing is on the phone). */
 function LogBrief() {
   void logVersion.value; // re-render on new entries
-  const list = logEntries().reverse().slice(0, LOG_BRIEF);
+  const list = recentEntries(logEntries(), LOG_BRIEF);
   return (
     <div class="log-brief">
       {list.length === 0 ? (
@@ -135,7 +135,7 @@ function LogBrief() {
       ) : (
         list.map((e, i) => (
           <div class={'log-line log-' + e.l} key={e.t + ':' + i}>
-            <span class="log-level">{levelLabel(e.l)}</span> {logTime(e.t)} · {areaLabel(e.a)}: {e.x}
+            <span class="log-level">{levelLabel(e.l)}</span> {logTime(lastSeen(e))} · {areaLabel(e.a)}: {e.x}{repeatSuffix(e)}
           </div>
         ))
       )}

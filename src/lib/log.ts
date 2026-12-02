@@ -14,8 +14,11 @@ export const LOG_AREAS: LogArea[] = ['app', 'server', 'search', 'monitor', 'tv',
 export const LOG_MAX = 500;
 export const LOG_TEXT_MAX = 300;
 export const LOG_KEY = 'tsp.log';
-/** The same entry again within this time is dropped. */
-export const DUP_MS = 30000;
+/** A repeat of the same level+area+text inside this window folds into the earlier entry and bumps its counter. */
+export const LOG_AGG_MS = 5 * 60 * 1000;
+/** The counter stops here; the entry still gets its time updated. */
+export const LOG_N_MAX = 9999;
+const SALT_KEY = 'tsp.logTag';
 
 export const levelLabel = (l: LogLevel): string => t(l === 'info' ? 'log.info' : l === 'warn' ? 'log.warn' : 'log.error');
 export const areaLabel = (a: LogArea): string => {
@@ -30,11 +33,15 @@ export const areaLabel = (a: LogArea): string => {
 };
 
 export interface LogEntry {
-  /** Unix ms. */
+  /** Unix ms of the first occurrence. */
   t: number;
   l: LogLevel;
   a: LogArea;
   x: string;
+  /** How many times it happened (absent: once). */
+  n?: number;
+  /** Unix ms of the last occurrence (absent: the first one). */
+  u?: number;
 }
 
 // ---- scrubbing ----
@@ -57,6 +64,48 @@ function hostKind(host: string): string {
   const h = host.toLowerCase();
   for (let i = 0; i < KNOWN_SITES.length; i++) if (h.indexOf(KNOWN_SITES[i][0]) >= 0) return KNOWN_SITES[i][1];
   return t('log.scrubServer');
+}
+
+/** A per-install secret, so a short host tag cannot be turned back into an address. */
+let salt = '';
+
+function tagSalt(): string {
+  // kept in memory once chosen: when storage is full or blocked, saveJson swallows the failure, and
+  // regenerating the salt per call would give one server a new tag per line and undo the folding
+  if (!salt) {
+    const stored = loadJson<string>(SALT_KEY, '', (v) => typeof v === 'string' && /^[0-9a-z]{8,32}$/.test(v));
+    salt = stored || (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).toLowerCase();
+    if (!stored) saveJson(SALT_KEY, salt);
+  }
+  return salt;
+}
+
+/** Four hex characters: two servers get two tags, and neither tag names its server. */
+function hostTag(host: string): string {
+  const s = tagSalt() + host.toLowerCase();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ('000' + (h & 0xffff).toString(16)).slice(-4);
+}
+
+/**
+ * Where a request went, in words a reader can act on: the built-in server, a known site, or "server a1f9".
+ * Never an address: `log.keepNote` promises the log holds no server addresses.
+ */
+export function targetLabel(url: unknown): string {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/i.exec(String(url == null ? '' : url));
+  if (!m) return t('log.address');
+  const authority = m[2];
+  const at = authority.lastIndexOf('@');
+  const hostport = (at >= 0 ? authority.slice(at + 1) : authority).toLowerCase();
+  // the port goes first: an IPv6 literal keeps its brackets until then ([::1]:8090)
+  const host = hostport.replace(/:\d+$/, '').replace(/^\[/, '').replace(/\]$/, '');
+  if (host === 'localhost' || host === '::1' || /^127\./.test(host)) return t('log.hostEmbedded');
+  for (let i = 0; i < KNOWN_SITES.length; i++) if (host.indexOf(KNOWN_SITES[i][0]) >= 0) return KNOWN_SITES[i][1];
+  return t('log.scrubServer') + ' ' + hostTag(hostport);
 }
 
 const MAGNET = /magnet:\?[^\s"'<>]*/gi;
@@ -123,7 +172,7 @@ function isArea(v: unknown): v is LogArea {
   return LOG_AREAS.indexOf(v as LogArea) >= 0;
 }
 
-/** Well-formed entries only (texts are scrubbed again), last LOG_MAX. */
+/** Well-formed entries only (texts are scrubbed again), repeats folded, last LOG_MAX. */
 export function sanitizeLog(raw: unknown): LogEntry[] {
   const out: LogEntry[] = [];
   if (!Array.isArray(raw)) return out;
@@ -131,7 +180,89 @@ export function sanitizeLog(raw: unknown): LogEntry[] {
     const e = raw[i];
     if (!isObject(e)) continue;
     if (typeof e.t !== 'number' || !isFinite(e.t) || e.t <= 0 || !isLevel(e.l) || !isArea(e.a) || typeof e.x !== 'string') continue;
-    out.push({ t: e.t, l: e.l, a: e.a, x: scrub(e.x) });
+    const x = scrub(e.x);
+    let n: number | undefined;
+    if (typeof e.n === 'number' && isFinite(e.n) && e.n > 1) n = Math.min(LOG_N_MAX, Math.floor(e.n));
+    let u: number | undefined;
+    if (typeof e.u === 'number' && isFinite(e.u) && e.u > e.t) u = e.u;
+    const entry: LogEntry = { t: e.t, l: e.l, a: e.a, x };
+    if (n !== undefined) entry.n = n;
+    if (u !== undefined) entry.u = u;
+    out.push(entry);
+  }
+  return foldList(out);
+}
+
+/** True when two entries are the same event. */
+function sameEntry(p: LogEntry, e: LogEntry): boolean {
+  return p.l === e.l && p.a === e.a && p.x === e.x;
+}
+
+/**
+ * Folds [e] into an identical entry that is still inside the window. Counts add up (an entry without a
+ * count is one occurrence), the first time stays, the last one moves forward. False when [e] has to
+ * become its own line.
+ */
+function foldInto(list: LogEntry[], e: LogEntry, windowMs: number): boolean {
+  const end = e.u && e.u > e.t ? e.u : e.t;
+  // rows are ordered by their FIRST occurrence, while a folded row keeps a late last occurrence: so the
+  // walk cannot stop on an old row that is out of the window, it goes through the whole ring and skips
+  // what cannot match. A ring busy with other areas repeats one failure hundreds of rows apart.
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i];
+    if (!sameEntry(p, e)) continue;
+    // the gap is measured to the START of the incoming run: a run that itself lasts longer than the
+    // window is still continuous with what came before it and must not stay a second row
+    if (e.t - (p.u || p.t) > windowMs) continue;
+    p.n = Math.min(LOG_N_MAX, (p.n || 1) + (e.n || 1));
+    if (end > (p.u || p.t)) p.u = end;
+    if (e.t < p.t) p.t = e.t;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A row that lies completely inside the run of another row of the same event is a stale fragment of it:
+ * one page already folded that occurrence into the earlier row while the other page still carries it on
+ * its own, and keeping both counts one failure twice. A row that starts inside the other run but keeps
+ * going past it is not a fragment - its later occurrences stay and are joined by foldList.
+ */
+function dropFragments(list: LogEntry[]): LogEntry[] {
+  const runs: { [k: string]: LogEntry[] } = {};
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e.u || e.u <= e.t) continue;
+    const k = e.l + '|' + e.a + '|' + e.x;
+    if (!runs[k]) runs[k] = [];
+    runs[k].push(e);
+  }
+  const out: LogEntry[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    const group = runs[e.l + '|' + e.a + '|' + e.x];
+    let stale = false;
+    if (group) {
+      const end = e.u && e.u > e.t ? e.u : e.t;
+      for (let j = 0; j < group.length; j++) {
+        const r = group[j];
+        if (r === e || r.u === undefined) continue;
+        if (e.t > r.t && e.t <= r.u && end <= r.u) {
+          stale = true;
+          break;
+        }
+      }
+    }
+    if (!stale) out.push(e);
+  }
+  return out;
+}
+
+/** Folds a chronological list and trims it to the ring. */
+function foldList(list: LogEntry[]): LogEntry[] {
+  const out: LogEntry[] = [];
+  for (let i = 0; i < list.length; i++) {
+    if (!foldInto(out, list[i], LOG_AGG_MS)) out.push(list[i]);
   }
   return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out;
 }
@@ -140,19 +271,27 @@ function readStored(): LogEntry[] {
   return sanitizeLog(loadJson<unknown>(LOG_KEY, [], Array.isArray));
 }
 
-/** Union by (time, level, area, text), oldest first, the newest LOG_MAX. Stable without relying on Array.sort. */
+/** Union by (time, level, area, text), oldest first, repeats folded, the newest LOG_MAX. Stable without relying on Array.sort. */
 export function mergeEntries(a: LogEntry[], b: LogEntry[]): LogEntry[] {
-  const seen: { [k: string]: boolean } = {};
+  const at: { [k: string]: number } = {};
   const all: { e: LogEntry; i: number }[] = [];
   a.concat(b).forEach((e) => {
     const k = e.t + '|' + e.l + '|' + e.a + '|' + e.x;
-    if (seen[k]) return;
-    seen[k] = true;
+    const seenAt = at[k];
+    if (seenAt !== undefined) {
+      // the same key (time, level, area, text) is one and the same event that both pages already hold -
+      // flushLog and reloadLog run over it again and again, so counts must not add up here
+      const p = all[seenAt].e;
+      p.n = Math.max(p.n || 1, e.n || 1);
+      const last = e.u || e.t;
+      if (!p.u || last > p.u) p.u = last;
+      return;
+    }
+    at[k] = all.length;
     all.push({ e, i: all.length });
   });
   all.sort((p, q) => p.e.t - q.e.t || p.i - q.i);
-  const out = all.map((p) => p.e);
-  return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out;
+  return foldList(dropFragments(all.map((p) => p.e)));
 }
 
 let entries: LogEntry[] = sanitizeLog(loadJson<unknown>(LOG_KEY, [], Array.isArray));
@@ -184,10 +323,14 @@ export function log(level: LogLevel, area: LogArea, text: string): void {
     if (!isLevel(level) || !isArea(area)) return;
     const x = scrub(text);
     const now = Date.now();
-    const last = entries[entries.length - 1];
-    // a failure repeating every poll would flood the buffer
-    if (last && last.l === level && last.a === area && last.x === x && now - last.t < DUP_MS) return;
-    entries.push({ t: now, l: level, a: area, x });
+    const entry: LogEntry = { t: now, l: level, a: area, x };
+    // a failure repeating every poll folds into one counted line instead of flooding the buffer
+    if (foldInto(entries, entry, LOG_AGG_MS)) {
+      logVersion.value = logVersion.value + 1;
+      scheduleSave();
+      return;
+    }
+    entries.push(entry);
     if (entries.length > LOG_MAX) entries = entries.slice(entries.length - LOG_MAX);
     logVersion.value = logVersion.value + 1;
     scheduleSave();
@@ -278,8 +421,50 @@ function infoLines(info: LogInfo): string[] {
   return lines;
 }
 
+/** How many times this line happened, when it is more than once. */
+export function repeatSuffix(e: LogEntry): string {
+  return e.n && e.n > 1 ? ' (x' + e.n + ')' : '';
+}
+
+/** When the event last happened: its own time, or the end of the folded run. */
+export function lastSeen(e: LogEntry): number {
+  return e.u && e.u > e.t ? e.u : e.t;
+}
+
+/**
+ * The [n] freshest entries, newest first. A folded row keeps the place of its first occurrence in the
+ * ring, so cutting by position would drop exactly the failure that is still going on.
+ */
+export function recentEntries(list: LogEntry[], n: number): LogEntry[] {
+  const pairs: { e: LogEntry; i: number }[] = [];
+  for (let i = 0; i < list.length; i++) pairs.push({ e: list[i], i });
+  pairs.sort((a, b) => lastSeen(a.e) - lastSeen(b.e) || a.i - b.i);
+  const tail = pairs.slice(pairs.length > n ? pairs.length - n : 0);
+  const out: LogEntry[] = [];
+  for (let i = tail.length - 1; i >= 0; i--) out.push(tail[i].e);
+  return out;
+}
+
 function entryLine(e: LogEntry): string {
-  return logDate(e.t) + ' ' + logTime(e.t) + ' ' + levelLabel(e.l) + ' ' + areaLabel(e.a) + ': ' + e.x;
+  return logDate(e.t) + ' ' + logTime(e.t) + ' ' + levelLabel(e.l) + ' ' + areaLabel(e.a) + ': ' + e.x + repeatSuffix(e);
+}
+
+function shortStamp(t: number): string {
+  const d = new Date(t);
+  return two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
+/** MM-DD HH:MM (to HH:MM of the last occurrence when it repeated on the same day). */
+export function reportLine(e: LogEntry): string {
+  let span = '';
+  if (e.u && e.u > e.t) {
+    const a = new Date(e.t);
+    const b = new Date(e.u);
+    span = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+      ? '-' + two(b.getHours()) + ':' + two(b.getMinutes())
+      : '-' + shortStamp(e.u);
+  }
+  return shortStamp(e.t) + span + ' ' + e.l + ' ' + e.a + ' ' + e.x + repeatSuffix(e);
 }
 
 /** Plain text of the whole log (oldest first) with a header. */
@@ -299,7 +484,7 @@ export const logNotCopiedNote = () => t('log.notCopied');
 /** New-issue URL: title, body with the device and the last error lines when they fit (else a note). */
 export function githubIssueUrl(info: LogInfo, copied = true, list?: LogEntry[]): string {
   const src = list || entries;
-  const errors = src.filter((e) => e.l === 'error').slice(-ISSUE_LINES);
+  const errors = recentEntries(src.filter((e) => e.l === 'error'), ISSUE_LINES).reverse();
   const head = infoLines(info).map((l) => '- ' + l).join('\n') + '\n\n**' + t('log.issueWhat') + '**\n' + t('log.issueDescribe') + '\n';
   const prefix = ISSUE_URL + '?title=' + encodeURIComponent(t('log.issueTitle', { version: info.version })) + '&body=';
   for (let n = errors.length; n >= 0; n--) {

@@ -28,6 +28,6 @@ describe('expected failures and timeouts', () => {
     fail(new TypeError('late'));
     await vi.advanceTimersByTimeAsync(10);
     expect(await caught).toMatchObject({ kind: 'timeout' });
-    expect(logEntries().map((e) => e.x)).toEqual(['Запрос не удался (timeout): http://сервер']);
+    expect(logEntries().map((e) => e.x)).toEqual([expect.stringMatching(/^Запрос не удался \(timeout\): сервер [0-9a-f]{4}$/)]);
   });
 });

@@ -24,17 +24,23 @@ afterEach(() => {
 });
 
 describe('log hooks', () => {
-  it('http failure: kind, status and site kind only', async () => {
+  it('http failure: kind, status and a server tag, never an address', async () => {
     mockFetch(() => ({ status: 503, body: 'x' }));
     await expect(request('http://192.168.1.5:8090/torrents?link=magnet:?xt=urn:btih:abc&dn=Secret+Title')).rejects.toMatchObject({ status: 503 });
     const list = logEntries();
     expect(list.length).toBe(1);
-    expect(list[0]).toMatchObject({ l: 'error', a: 'server', x: 'Запрос не удался (http 503): http://сервер' });
+    // a wrong answer is an error: something did respond, and wrongly
+    expect(list[0]).toMatchObject({ l: 'error', a: 'server' });
+    expect(list[0].x).toMatch(/^Запрос не удался \(http 503\): сервер [0-9a-f]{4}$/);
+    expect(list[0].x).not.toContain('192.168');
+    expect(list[0].x).not.toContain('Secret');
   });
   it('http network error and success', async () => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
     await expect(request('https://example.org/a?b=1')).rejects.toMatchObject({ kind: 'network' });
-    expect(logEntries()[0].x).toBe('Запрос не удался (network): https://сервер');
+    // being offline is a condition, not a failure of the app
+    expect(logEntries()[0].l).toBe('warn');
+    expect(logEntries()[0].x).toMatch(/^Запрос не удался \(network\): сервер [0-9a-f]{4}$/);
     clearLog();
     mockFetch(() => ({ body: '{}' }));
     await request('http://h/x');

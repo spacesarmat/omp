@@ -649,6 +649,7 @@ export const ro: typeof ru = {
     areaInstall: "instalare",
     scrubFile: "fișier",
     scrubServer: "server",
+    hostEmbedded: "încorporat",
     platform: "Platforma",
     model: "Modelul",
     records: "Înregistrări",

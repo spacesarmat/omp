@@ -698,6 +698,7 @@ export const ka: EnDict<typeof ru> = {
     areaInstall: "ინსტალაცია",
     scrubFile: "ფაილი",
     scrubServer: "სერვერი",
+    hostEmbedded: "ჩაშენებული",
     platform: "პლატფორმა",
     model: "მოდელი",
     records: "შესვლები",

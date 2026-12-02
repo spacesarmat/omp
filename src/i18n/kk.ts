@@ -698,6 +698,7 @@ export const kk: EnDict<typeof ru> = {
     areaInstall: "орнату",
     scrubFile: "файл",
     scrubServer: "сервер",
+    hostEmbedded: "ішкі",
     platform: "Платформа",
     model: "Модель",
     records: "Қатысулар",

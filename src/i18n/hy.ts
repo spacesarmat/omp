@@ -698,6 +698,7 @@ export const hy: EnDict<typeof ru> = {
     areaInstall: "տեղադրում",
     scrubFile: "ֆայլ",
     scrubServer: "սերվեր",
+    hostEmbedded: "ներկառուցված",
     platform: "Պլատֆորմ",
     model: "Մոդել",
     records: "Ներկայացումներ",

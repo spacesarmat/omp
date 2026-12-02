@@ -698,6 +698,7 @@ export const az: EnDict<typeof ru> = {
     areaInstall: "quraşdırma",
     scrubFile: "fayl",
     scrubServer: "server",
+    hostEmbedded: "daxili",
     platform: "Platform",
     model: "Model",
     records: "Girişlər",

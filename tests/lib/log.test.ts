@@ -7,12 +7,16 @@ import {
   flushLog,
   reloadLog,
   sanitizeLog,
+  mergeEntries,
   formatLog,
   githubIssueUrl,
   parseUserAgent,
   baseName,
   installErrorHooks,
+  reportLine,
+  targetLabel,
   LOG_MAX,
+  LOG_AGG_MS,
   LOG_TEXT_MAX,
   LOG_KEY,
   ISSUE_URL_MAX,
@@ -73,14 +77,105 @@ describe('ring buffer and storage', () => {
     log('error', 'server', 'http://10.0.0.1:8090/x?a=1');
     expect(logEntries()[0].x).toBe('http://сервер');
   });
-  it('drops an identical entry repeated at once, keeps it after a while', () => {
+  it('folds repeats into one counted line and starts a new one after the window', () => {
     vi.useFakeTimers();
     log('error', 'server', 'нет ответа');
     log('error', 'server', 'нет ответа');
-    expect(logEntries().length).toBe(1);
+    log('info', 'app', 'другое');
     vi.advanceTimersByTime(31000);
     log('error', 'server', 'нет ответа');
-    expect(logEntries().length).toBe(2);
+    const list = logEntries();
+    expect(list.map((e) => e.x)).toEqual(['нет ответа', 'другое']);
+    expect(list[0].n).toBe(3);
+    expect(list[0].u).toBeGreaterThan(list[0].t);
+    expect(formatLog(info)).toContain('нет ответа (x3)');
+    vi.advanceTimersByTime(LOG_AGG_MS + 1000);
+    log('error', 'server', 'нет ответа');
+    expect(logEntries().length).toBe(3);
+    expect(logEntries()[2].n === undefined).toBe(true);
+  });
+  it('keeps one row for a failure that continues between other rows', () => {
+    vi.useFakeTimers();
+    log('error', 'server', 'А падает');
+    vi.advanceTimersByTime(60000);
+    log('info', 'app', 'Б между ними');
+    vi.advanceTimersByTime(180000);
+    log('error', 'server', 'А падает');
+    vi.advanceTimersByTime(180000);
+    log('error', 'server', 'А падает');
+    const a = logEntries().filter((e) => e.x === 'А падает');
+    // rows are ordered by their first occurrence: the older A sits behind the out-of-window Б
+    expect(a.length).toBe(1);
+    expect(a[0].n).toBe(3);
+  });
+  it('folds a stored flood on read and sums the counts of two pages', () => {
+    const base = 1_800_000_000_000;
+    const many = [];
+    for (let i = 0; i < 120; i++) many.push({ t: base + i * 1000, l: 'warn', a: 'server', x: 'опрос не удался' });
+    const folded = sanitizeLog(many);
+    expect(folded.length).toBe(1);
+    expect(folded[0].n).toBe(120);
+    expect(folded[0].t).toBe(base);
+    expect(folded[0].u).toBe(base + 119000);
+    const merged = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'опрос не удался', n: 4 }],
+      [{ t: base + 1000, l: 'warn', a: 'server', x: 'опрос не удался', n: 3 }],
+    );
+    expect(merged.length).toBe(1);
+    expect(merged[0].n).toBe(7);
+    const groups = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 60000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 3, u: base + 240000 }],
+    );
+    expect(groups.length).toBe(1);
+    expect(groups[0].n).toBe(5);
+    expect(groups[0].u).toBe(base + 240000);
+    // a run longer than the window still continues the earlier one: the gap is measured to its start
+    const long = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 60000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 9, u: base + 600000 }],
+    );
+    expect(long.length).toBe(1);
+    expect(long[0].n).toBe(11);
+    expect(long[0].u).toBe(base + 600000);
+    // an occurrence one page still carries on its own, inside the run the other page already folded
+    const stale = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 3, u: base + 180000 }],
+      [{ t: base + 60000, l: 'warn', a: 'server', x: 'a' }],
+    );
+    expect(stale.length).toBe(1);
+    expect(stale[0].n).toBe(3);
+    // groups that overlap but do not fit inside each other are joined, not thrown away
+    const overlap = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 240000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 360000 }],
+    );
+    expect(overlap.length).toBe(1);
+    expect(overlap[0].n).toBe(4);
+    expect(overlap[0].u).toBe(base + 360000);
+    // outside the window the same text starts its own run again
+    expect(
+      mergeEntries(
+        [{ t: base, l: 'warn', a: 'server', x: 'a' }],
+        [{ t: base + LOG_AGG_MS + 60000, l: 'warn', a: 'server', x: 'a' }],
+      ).length,
+    ).toBe(2);
+  });
+  it('does not count a saved snapshot as a new occurrence', () => {
+    vi.useFakeTimers();
+    log('warn', 'server', 'опрос не удался');
+    flushLog();
+    flushLog();
+    reloadLog();
+    flushLog();
+    reloadLog();
+    const list = logEntries();
+    expect(list.length).toBe(1);
+    expect(list[0].n || 1).toBe(1);
+    // a second page that really logged the same text at another moment still adds up
+    const both = mergeEntries(list, [{ t: Date.now() + 1000, l: 'warn', a: 'server', x: 'опрос не удался' }]);
+    expect(both.length).toBe(1);
+    expect(both[0].n || 1).toBe(2);
   });
   it('saves debounced and reloads', () => {
     vi.useFakeTimers();
@@ -161,6 +256,20 @@ describe('format and GitHub URL', () => {
     // fully percent-encoded: ASCII only, no spaces or raw newlines
     expect(/^[\x21-\x7e]+$/.test(url)).toBe(true);
   });
+  it('keeps an error that is still repeating from its old row', () => {
+    vi.useFakeTimers();
+    log('error', 'server', 'повторяется до сих пор');
+    for (let i = 0; i < 35; i++) {
+      vi.advanceTimersByTime(1000);
+      log('error', 'search', 'заполнитель ' + i);
+    }
+    vi.advanceTimersByTime(2000);
+    log('error', 'server', 'повторяется до сих пор');
+    const body = new URLSearchParams(githubIssueUrl(info).split('?')[1]).get('body')!;
+    // the repeat folded into the first row of the ring: by position it sits behind 35 newer errors
+    expect(body).toContain('повторяется до сих пор');
+    expect(body).toContain('(x2)');
+  });
   it('caps at 30 error lines and stays under the URL limit with a note', () => {
     vi.useFakeTimers();
     for (let i = 0; i < 100; i++) {
@@ -179,6 +288,43 @@ describe('format and GitHub URL', () => {
     const body = new URLSearchParams(githubIssueUrl(info).split('?')[1]).get('body')!;
     expect(body).toContain(logCopiedNote());
     expect(body).not.toContain('Последние ошибки');
+  });
+});
+
+describe('target label and report line', () => {
+  it('names the built-in server, keeps a known site and tags the rest without an address', () => {
+    expect(targetLabel('http://127.0.0.1:8090/torrents')).toBe('встроенный');
+    expect(targetLabel('http://localhost:8090/x')).toBe('встроенный');
+    expect(targetLabel('http://[::1]:8090/x')).toBe('встроенный');
+    expect(targetLabel('https://rutracker.org/forum/viewtopic.php?t=1')).toBe('rutracker');
+    expect(targetLabel('https://api.github.com/repos/x/releases')).toBe('github');
+    const lan = targetLabel('http://192.168.1.5:8090/torrents?link=magnet');
+    expect(lan).toMatch(/^сервер [0-9a-f]{4}$/);
+    expect(lan).not.toContain('192.168');
+    expect(lan).toBe(targetLabel('http://192.168.1.5:8090/other/path'));
+    expect(targetLabel('http://192.168.1.9:8090/x')).not.toBe(lan);
+    expect(targetLabel('нет адреса')).toBe('адрес');
+    expect(targetLabel(null)).toBe('адрес');
+  });
+  it('keeps one tag per server when storage cannot save the salt', async () => {
+    // a blocked or full localStorage makes saveJson swallow the write; without a cached salt every call
+    // would invent a new tag and the repeated failures of one server would flood the log again
+    localStorage.clear();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    vi.resetModules();
+    const fresh = await import('../../src/lib/log');
+    const first = fresh.targetLabel('http://192.168.1.5:8090/a');
+    for (let i = 0; i < 20; i++) expect(fresh.targetLabel('http://192.168.1.5:8090/p' + i)).toBe(first);
+    expect(first).toMatch(/^сервер [0-9a-f]{4}$/);
+    spy.mockRestore();
+    vi.resetModules();
+  });
+  it('writes a report line with time, level, area and the repeat counter', () => {
+    const t0 = Date.parse('2026-12-02T09:14:03');
+    expect(reportLine({ t: t0, l: 'warn', a: 'tv', x: 'LG: Телевизор не отвечает' })).toBe('12-02 09:14 warn tv LG: Телевизор не отвечает');
+    expect(reportLine({ t: t0, l: 'error', a: 'server', x: 'нет ответа', n: 84, u: t0 + 40 * 60000 })).toBe('12-02 09:14-09:54 error server нет ответа (x84)');
   });
 });
 

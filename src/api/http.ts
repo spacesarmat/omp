@@ -1,4 +1,4 @@
-import { log } from '../lib/log';
+import { log, targetLabel } from '../lib/log';
 import { t } from '../i18n';
 
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'parse';
@@ -169,12 +169,17 @@ export function transportFetch(t: HttpTransport, url: string, req: TransportRequ
   );
 }
 
-/** Failed request -> log: kind, status and site kind only (scrub drops everything after the host). */
+/**
+ * Failed request -> one line: kind, status and where it went (a role or a short tag, never an address).
+ * Timeout and network mean the device is offline or asleep - a condition, not a fault of the app, and at
+ * error level they pushed the real errors out of the last-30 block of every report. An answer with a bad
+ * status stays an error: something did respond, and wrongly.
+ */
 function logFailure(url: string, e: unknown): void {
-  const m = /^[a-z][a-z0-9+.-]*:\/\/[^\/?#]*/i.exec(url);
   const k = isApiError(e) ? e.kind : 'unknown';
   const st = isApiError(e) && e.status !== undefined ? ' ' + e.status : '';
-  log('error', 'server', t('log.requestFailed', { kind: k, status: st, host: m ? m[0] : t('log.address') }));
+  const soft = k === 'network' || k === 'timeout';
+  log(soft ? 'warn' : 'error', 'server', t('log.requestFailed', { kind: k, status: st, host: targetLabel(url) }));
 }
 
 export function request<T>(url: string, opts: HttpOptions = {}): Promise<T> {

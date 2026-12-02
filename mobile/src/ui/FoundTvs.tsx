@@ -44,7 +44,9 @@ export function FoundTvs({ quiet = false }: { quiet?: boolean } = {}) {
     saveTv(tv);
     setActiveTv(f.ip);
     if (connectFound) connectFound(tv);
-    else void connectTv(tv);
+    // an unreachable TV is shown by tvState/tvError and logged by tvClient; an uncaught rejection here
+    // would reach the window hook and be reported as a crash the app never had
+    else void connectTv(tv).catch(() => undefined);
   }
 
   if (chosen || (!rows.length && (!scanning || quiet) && !coding)) return null;

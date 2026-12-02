@@ -663,6 +663,7 @@ export const en: EnDict<typeof ru> = {
     areaInstall: 'install',
     scrubFile: 'file',
     scrubServer: 'server',
+    hostEmbedded: 'built-in',
     platform: 'Platform',
     model: 'Model',
     records: 'Entries',

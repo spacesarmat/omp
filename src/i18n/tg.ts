@@ -698,6 +698,7 @@ export const tg: EnDict<typeof ru> = {
     areaInstall: "насб",
     scrubFile: "файл",
     scrubServer: "сервер",
+    hostEmbedded: "дохилӣ",
     platform: "Платформа",
     model: "Намуна",
     records: "Воридшавиҳо",

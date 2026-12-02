@@ -680,6 +680,7 @@ export const ru = {
     areaInstall: 'установка',
     scrubFile: 'файл',
     scrubServer: 'сервер',
+    hostEmbedded: 'встроенный',
     platform: 'Платформа',
     model: 'Модель',
     records: 'Записей',
