@@ -1,29 +1,27 @@
 {
-  "version": "0.30.5-beta.4",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.4/OMP-0.30.5-beta.4.apk",
-  "ipkHash": "589bbef7b89d6bc41e3275d2969662791e38feedadb07fd34b45224b6addb4c3",
-  "ipkSize": 92251052,
+  "version": "0.30.5-beta.5",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.5/OMP-0.30.5-beta.5.apk",
+  "ipkHash": "61daf76a9c20ad82bb0e169352ac515bc6abd0967f8514a578d5e82d1e7b87a5",
+  "ipkSize": 92251404,
   "apks": {
     "arm64": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.4/OMP-0.30.5-beta.4-arm64.apk",
-      "sha256": "69c2584742f07ab0cb07c44c48d3414e4a0feeb559faf968330b1eae0aaa3ecb",
-      "size": 59505715
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.5/OMP-0.30.5-beta.5-arm64.apk",
+      "sha256": "09fa386b4775ad984e86da930757c385796a67bb7a7fd67418d4c2a9e06e50e2",
+      "size": 59506067
     },
     "armv7": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.4/OMP-0.30.5-beta.4-armv7.apk",
-      "sha256": "0bbf9e38d9a37499d1ae52993a3bb5aa44db8d5be76807a7050b0c6ad4354ef4",
-      "size": 55643821
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.5/OMP-0.30.5-beta.5-armv7.apk",
+      "sha256": "2957692824ce4c20ae02b41f4bc03c2baaa3f18b7b3086e5107463d434960b4a",
+      "size": 55644173
     }
   },
   "notes": [
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
+    "Исправления и улучшения"
   ],
-  "notesTv": [
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
-  ],
+  "notesTv": [],
   "notesPhone": [
-    "Ручной отчёт о проблеме теперь прикладывает снимок текущего экрана: становится видно, что именно видел пользователь. Картинка уходит только вместе с включённой диагностикой",
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
+    "Обновление встроенного TorrServer идёт внутри приложения: оно предлагает ту сборку, которую умеет поставить само, и не отправляет на страницу релиза GitHub",
+    "Если нужная сборка уже скачана, а сервер ещё крутит старую, «Обновить» перезапускает сервер, и тот подхватывает нужную сборку"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.4"
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.5"
 }

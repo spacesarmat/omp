@@ -1,17 +1,15 @@
 {
-  "version": "0.30.5-beta.4",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.4/OMP-0.30.5-beta.4-webOS.ipk",
-  "ipkHash": "fdb25b23a03f0793858f2069d5f660fcbbf97e9af8be3b592aedff4a2c9fca07",
-  "ipkSize": 1253384,
+  "version": "0.30.5-beta.5",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.5/OMP-0.30.5-beta.5-webOS.ipk",
+  "ipkHash": "58bfb01faf6952f00d02a2ccbab961d8d327bbbbe2d81d761ef72e95183e0813",
+  "ipkSize": 1253602,
   "notes": [
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
+    "Исправления и улучшения"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.4",
-  "notesTv": [
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
-  ],
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.5",
+  "notesTv": [],
   "notesPhone": [
-    "Ручной отчёт о проблеме теперь прикладывает снимок текущего экрана: становится видно, что именно видел пользователь. Картинка уходит только вместе с включённой диагностикой",
-    "Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows"
+    "Обновление встроенного TorrServer идёт внутри приложения: оно предлагает ту сборку, которую умеет поставить само, и не отправляет на страницу релиза GitHub",
+    "Если нужная сборка уже скачана, а сервер ещё крутит старую, «Обновить» перезапускает сервер, и тот подхватывает нужную сборку"
   ]
 }
