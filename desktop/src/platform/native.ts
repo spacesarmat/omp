@@ -65,15 +65,24 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
   });
 
   let platformPin: string | undefined;
-  const pinVersion = async (): Promise<string | undefined> => {
-    if (platformPin) return platformPin;
-    try {
-      const value = await bridge.invoke<string>('server_pin_version');
-      if (typeof value === 'string' && value) platformPin = value;
-    } catch {
-      // No Rust side in the browser preview and in tests: the literal in localInfo stays.
-    }
-    return platformPin;
+  let pinSettled = false;
+  // Asked for by the read path only, so the adapter constructor keeps making no bridge calls of its
+  // own. Once resolved it is cached, and the mutating calls below use the cached value without waiting.
+  const requestPin = (): Promise<string | undefined> => {
+    if (pinSettled) return Promise.resolve(platformPin);
+    return bridge.invoke<string>('server_pin_version').then(
+      (value) => {
+        if (typeof value === 'string' && value) {
+          platformPin = value;
+          pinSettled = true;
+        }
+        return platformPin;
+      },
+      () => {
+        // No Rust side in the browser preview and in tests: the literal in localInfo stays.
+        return platformPin;
+      },
+    );
   };
 
   const core: Record<string, unknown> = {
@@ -116,13 +125,17 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
       const [handle, installed, pin] = await Promise.all([
         serverApi.serverStatus(),
         bridge.invoke<boolean>('server_binary_installed'),
-        pinVersion(),
+        requestPin(),
       ]);
       return localInfo(handle, installed, pin);
     },
     startLocalServer: async () => {
+      // No await for the pin here: this call has already changed the process state, and waiting for
+      // optional metadata would let a concurrent stop publish first and would leave the caller with
+      // neither a result nor a state event if the lookup never settled.
       const handle = await serverApi.serverStart({ mode: 'embedded', origin: EMBEDDED_SERVER_ORIGIN });
-      const info = localInfo(handle, true, await pinVersion());
+      const info = localInfo(handle, true, platformPin);
+      void requestPin();
       emit(info.running, info.error);
       return info;
     },
@@ -133,7 +146,8 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     downloadLocalServer: async (onProgress: (progress: LocalDownloadProgress) => void) => {
       onProgress({ phase: 'verify' });
       const handle = await serverApi.serverUpdate();
-      const info = localInfo(handle, true, await pinVersion());
+      const info = localInfo(handle, true, platformPin);
+      void requestPin();
       emit(info.running, info.error);
       return info;
     },
