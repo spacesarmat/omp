@@ -374,6 +374,31 @@ describe('«Проверить сейчас» for one subscription', () => {
     expect(toast.value).toBe('Новых раздач нет');
     expect(checkCount(s.id)).toBe(1);
   });
+
+  it('a run that answered counts and shows its result even if the network drops before it ends', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    const f = finding(s.id, 'n1', 'Дюна 2160p');
+    addFindings([f]); // like the real check: what it reports is what it stored
+    await mountSub(s.id);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [f], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Найдено новых: 1');
+    expect(checkCount(s.id)).toBe(1);
+  });
+
+  it('finds that never reached storage are a broken check, not a success', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    // the run reports one find, the write was refused (saveJson swallows it): the store stays empty
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [finding(s.id, 'n1', 'Дюна 2160p')], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Проверка не завершилась - попробуй ещё раз');
+    expect(checkCount(s.id)).toBe(0);
+    expect(findingsOf(s.id)).toHaveLength(0);
+  });
 });
 
 describe('in English', () => {

@@ -4,7 +4,7 @@ import { signal } from '@preact/signals';
 import { t, type Key } from '../../../src/i18n';
 import { loadJson, saveJson } from '../../../src/store/storage';
 import { checkSubscription } from '../../../src/monitor/check';
-import { getSubscription, loadFound } from '../../../src/monitor/subs';
+import { getSubscription, loadFound, findingsOf } from '../../../src/monitor/subs';
 import { FREE_SUBS_MAX, isSubPaused } from '../../../src/monitor/limit';
 import { BETTER_ID, EPISODES_ID, type Finding, type Subscription } from '../../../src/monitor/types';
 import { qualityOf } from '../../../src/sources/view';
@@ -165,7 +165,9 @@ export function isCheckingSub(id: string): boolean {
 /**
  * Checks one subscription now, in the app, through checkSubscription (its filters and «Только лучшее качество» there):
  * a search the person starts, so a site whose background requests are paused (ipBan.ts) is still asked, like any search
- * of theirs. Toast: «Найдено новых: N» / «Новых раздач нет»; the first check only remembers what is there. Never rejects.
+ * of theirs. Toast: «Найдено новых: N» / «Новых раздач нет»; the first check only remembers what is there. A run that
+ * broke, that reached nothing because the device is offline, or whose finds did not reach storage says so instead of
+ * blaming the sites. Never rejects.
  */
 export function checkSubNow(id: string): Promise<void> {
   const sub = getSubscription(id);
@@ -185,11 +187,16 @@ export function checkSubNow(id: string): Promise<void> {
   try {
     run = checkSubscription(phoneSourceContext(), sub).then((r) => {
       end();
-      // a run with no network never reached a site: it does not count as a check of this subscription
-      if (!offline()) rememberCheck(id, Date.now());
+      const answered = r.answered.length > 0;
+      // what the run did decides, not the connection at its end: the network can drop while the last source is
+      // still running, and an answered run really did check
+      // a refused write is swallowed by saveJson, so a run can report finds that never landed; the newest one
+      // missing from the store means the check did not finish
+      const landed = !r.findings.length || findingsOf(id).some((f) => f.key === r.findings[0].key);
+      if (answered && landed) rememberCheck(id, Date.now());
       reloadMonitor();
-      if (offline()) showToast(t('common.offlineTitle'));
-      else if (!r.answered.length) showToast(t('news.noAnswerLater'));
+      if (!landed) showToast(t('monitor.sub.checkError'));
+      else if (!answered) showToast(offline() ? t('common.offlineTitle') : t('news.noAnswerLater'));
       else if (r.first) showToast(t('news.subFirstCheck'));
       else showToast(r.findings.length ? t('monitor.foundNew', { n: r.findings.length }) : t('monitor.noNew'));
     });
@@ -198,7 +205,7 @@ export function checkSubNow(id: string): Promise<void> {
   }
   return run.catch(() => {
     end();
-    // the check itself broke (a source threw, storage refused the write): say that, not «sites silent»
+    // the check itself broke (a source threw): say that, not «sites silent»
     showToast(offline() ? t('common.offlineTitle') : t('monitor.sub.checkError'));
   });
 }
