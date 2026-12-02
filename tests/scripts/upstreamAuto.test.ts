@@ -131,5 +131,8 @@ describe('upstream ship script', () => {
     // A transient lookup failure must keep the poll alive instead of aborting the release.
     expect(ship).toContain('jobs lookup failed with');
     expect(ship).toMatch(/pass\)\s*\n\s*if trust_runs; then/);
+    // Success is the return status of trust_runs, not a non-empty string.
+    expect(ship).toContain('trusted_ok=1');
+    expect(ship).toContain('[ "$trusted_ok" != "1" ]');
   });
 });

@@ -18,6 +18,7 @@ node scripts/upstream-gate.mjs allow "$BRANCH"
 deadline=$((SECONDS + 45 * 60))
 verdict="wait"
 trusted=""
+trusted_ok=0
 
 # The gate keys on workflow names, and a dispatch's inputs are not exposed by the API, so the concrete
 # runs are checked: every expected workflow needs a successful run this updater dispatched, and the
@@ -79,6 +80,7 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   case "$verdict" in
     pass)
       if trust_runs; then
+        trusted_ok=1
         break
       fi
       sleep 30
@@ -95,7 +97,9 @@ if [ "$verdict" != "pass" ]; then
   echo "::error::Checks did not pass within 45 minutes. Not merging and not releasing."
   exit 1
 fi
-if [ -z "$trusted" ]; then
+# The decision is the return status of trust_runs, not whether the string happens to be filled: an
+# empty variable would let a future early return look like success.
+if [ "$trusted_ok" != "1" ]; then
   echo "::error::Checks were green, but the dispatched runs never proved a full Desktop build. Not merging and not releasing."
   exit 1
 fi
