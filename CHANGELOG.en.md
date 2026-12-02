@@ -6,6 +6,7 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
+- [tech] The VPS stack pins its own TorrServer image to MatriX.152 (digest in ops/vps/docker-compose.yml)
 - Desktop: on macOS and Linux the local server screen shows the TorrServer version of that platform instead of the Windows one. The platforms are pinned to different builds, and the app always reported the Windows version
 
 ## 0.30.5-beta.3

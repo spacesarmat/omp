@@ -4,6 +4,7 @@
 
 ## Не выпущено
 
+- [tech] Серверный TorrServer в образе OMP VPS закреплён на MatriX.152 (digest в ops/vps/docker-compose.yml)
 - Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows
 
 ## 0.30.5-beta.3

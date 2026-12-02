@@ -189,7 +189,7 @@ services:
       - omp
 
   torrserver:
-    image: ghcr.io/yourok/torrserver@sha256:6adc851f5ce2f523b6b95998f1fdb1e172deef1c001c1419abcdc5788d77be5a
+    image: ghcr.io/yourok/torrserver@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a # MatriX.152
     container_name: omp-torrserver
     restart: unless-stopped
     environment:
