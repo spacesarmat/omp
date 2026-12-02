@@ -124,5 +124,12 @@ describe('upstream ship script', () => {
     // really built Windows packages is chosen by walking the candidates, not by taking the newest.
     expect(ship).toContain('node scripts/upstream-gate.mjs dispatched');
     expect(ship).toContain('built Windows packages');
+    // Regression: node consumes the inherited stdin, so a `while read` loop over EXPECTED ran once and
+    // silently skipped the Desktop packaging proof. The list must be iterated as an array.
+    expect(ship).toContain('read -ra expected_workflows');
+    expect(ship).not.toMatch(/while IFS= read -r wf/);
+    // A transient lookup failure must keep the poll alive instead of aborting the release.
+    expect(ship).toContain('jobs lookup failed with');
+    expect(ship).toMatch(/pass\)\s*\n\s*if trust_runs; then/);
   });
 });

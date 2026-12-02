@@ -17,6 +17,57 @@ node scripts/upstream-gate.mjs allow "$BRANCH"
 
 deadline=$((SECONDS + 45 * 60))
 verdict="wait"
+trusted=""
+
+# The gate keys on workflow names, and a dispatch's inputs are not exposed by the API, so the concrete
+# runs are checked: every expected workflow needs a successful run this updater dispatched, and the
+# Desktop one must really have built Windows packages (packaging is skipped by a smoke_only dispatch).
+# A missing answer or a failed lookup returns non-zero instead of aborting, so one unlucky snapshot or a
+# transient API error keeps the loop polling rather than killing an otherwise eligible release.
+trust_runs() {
+  local wf id pkg api_code chosen
+  local -a run_ids expected_workflows
+  trusted=""
+  # Not a `while read` loop: node consumes the inherited stdin and the loop would stop after the very
+  # first workflow, silently skipping the Desktop packaging proof. An array has no such dependency.
+  IFS=',' read -ra expected_workflows <<< "$EXPECTED"
+  for wf in "${expected_workflows[@]}"; do
+    wf="$(printf '%s' "$wf" | tr -d '[:space:]')"
+    [ -n "$wf" ] || continue
+    mapfile -t run_ids < <(printf '%s' "$json" | node scripts/upstream-gate.mjs dispatched "$wf")
+    if [ "${#run_ids[@]}" -eq 0 ] || [ -z "${run_ids[0]}" ]; then
+      echo "no successful dispatched $wf run yet" >&2
+      return 1
+    fi
+    if [ "$wf" != "Desktop" ]; then
+      trusted="$trusted $wf=${run_ids[0]}"
+      continue
+    fi
+    chosen=""
+    for id in "${run_ids[@]}"; do
+      [ -n "$id" ] || continue
+      set +e
+      pkg="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" --jq '.jobs[] | select(.name == "package-windows") | .conclusion')"
+      api_code=$?
+      set -e
+      if [ "$api_code" -ne 0 ]; then
+        echo "Desktop run $id jobs lookup failed with $api_code" >&2
+        return 1
+      fi
+      if [ "$pkg" = "success" ]; then
+        chosen="$id"
+        break
+      fi
+    done
+    if [ -z "$chosen" ]; then
+      echo "no dispatched Desktop run built Windows packages yet" >&2
+      return 1
+    fi
+    trusted="$trusted Desktop=$chosen"
+  done
+  return 0
+}
+
 while [ "$SECONDS" -lt "$deadline" ]; do
   set +e
   json=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --json name,conclusion,status,headSha,event,databaseId,createdAt 2>/dev/null)
@@ -26,7 +77,12 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   fi
   verdict=$(printf '%s' "$json" | node scripts/upstream-gate.mjs runs)
   case "$verdict" in
-    pass) break ;;
+    pass)
+      if trust_runs; then
+        break
+      fi
+      sleep 30
+      ;;
     fail)
       echo "::error::Checks failed for $BRANCH. Not merging and not releasing."
       exit 1
@@ -39,40 +95,11 @@ if [ "$verdict" != "pass" ]; then
   echo "::error::Checks did not pass within 45 minutes. Not merging and not releasing."
   exit 1
 fi
-
-# The gate keys on workflow names, and a dispatch's inputs are not exposed by the API, so check the
-# concrete run: every expected workflow must have a successful run this workflow dispatched itself, and
-# the Desktop one must have really packaged Windows. Jobs for packaging only run when the dispatch was
-# not smoke_only, so a weaker same-commit dispatch cannot pass this.
-IFS=',' read -ra expected_workflows <<< "$EXPECTED"
-for wf in "${expected_workflows[@]}"; do
-  wf="$(echo "$wf" | tr -d '[:space:]')"
-  [ -n "$wf" ] || continue
-  mapfile -t run_ids <<< "$(printf '%s' "$json" | node scripts/upstream-gate.mjs dispatched "$wf")"
-  if [ "${#run_ids[@]}" -eq 0 ] || [ -z "${run_ids[0]}" ]; then
-    echo "::error::No successful dispatched $wf run for $SHA. Not merging and not releasing."
-    exit 1
-  fi
-  chosen="${run_ids[0]}"
-  if [ "$wf" = "Desktop" ]; then
-    # Take the first dispatched run that built Windows packages: packaging is skipped by a smoke_only
-    # dispatch, so a later smoke-only run must not hide the updater's own comprehensive one.
-    chosen=""
-    for id in "${run_ids[@]}"; do
-      [ -n "$id" ] || continue
-      pkg="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" --jq '.jobs[] | select(.name == "package-windows") | .conclusion')"
-      if [ "$pkg" = "success" ]; then
-        chosen="$id"
-        break
-      fi
-    done
-    if [ -z "$chosen" ]; then
-      echo "::error::No dispatched Desktop run for $SHA built Windows packages. Not merging and not releasing."
-      exit 1
-    fi
-  fi
-  echo "trusted $wf run $chosen"
-done
+if [ -z "$trusted" ]; then
+  echo "::error::Checks were green, but the dispatched runs never proved a full Desktop build. Not merging and not releasing."
+  exit 1
+fi
+echo "trusted runs:$trusted"
 
 head=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
 if [ "$head" != "$SHA" ]; then
