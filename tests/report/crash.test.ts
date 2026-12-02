@@ -62,4 +62,16 @@ describe('crash report contract', () => {
     expect(recentCrashReports().length).toBe(0);
     expect(queuedCrashReports().length).toBe(0);
   });
+
+  it('fingerprint keeps distinct ANRs that share a prefix but differ deeper, while identical hangs still group', () => {
+    const prefix = ['uptime=1ms free=1/1MB']
+      .concat(Array.from({ length: 7 }, (_, i) => 'at sharedFrame (A.kt:1:1)'))
+      .join('\n');
+    const a = crashFingerprint('anr', prefix + '\nat alphaHang (B.kt:1:1)');
+    const b = crashFingerprint('anr', prefix + '\nat betaHang (C.kt:9:9)');
+    expect(a).not.toBe(b); // the second, different hang is no longer deduped as a "repeat"
+    const i1 = crashFingerprint('anr', prefix + '\nat alphaHang (B.kt:1:1)');
+    const i2 = crashFingerprint('anr', prefix + '\nat alphaHang (B.kt:22:33)');
+    expect(i1).toBe(i2); // line numbers normalized → the same hang still groups
+  });
 });
