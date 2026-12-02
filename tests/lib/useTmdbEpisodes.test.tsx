@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import type { Torrent } from '../../src/api/types';
 import { applyLanguageSetting } from '../../src/i18n';
-import { cachedEpisodeName, resetEpisodeNames, seasonEpisodes, showOf } from '../../src/lib/episodeNames';
+import { cachedEpisodeName, resetEpisodeNames, seasonEpisodes, showOf, type ShowInfo } from '../../src/lib/episodeNames';
 import { useTmdbEpisodes } from '../../src/lib/useTmdbEpisodes';
 
 vi.mock(import('../../src/lib/episodeNames'), async (importOriginal) => ({
@@ -13,7 +13,7 @@ vi.mock(import('../../src/lib/episodeNames'), async (importOriginal) => ({
 }));
 
 const tor: Torrent = { hash: 'show', title: 'Dark Matter', stat: 3, category: 'tv' };
-const show = { id: 22, title: 'Dark Matter', original: 'Dark Matter', year: 2024, poster: '', seasons: [1, 2] };
+const show: ShowInfo = { id: 22, title: 'Dark Matter', original: 'Dark Matter', year: 2024, poster: '', seasons: [1, 2], seasonPosters: {}, episodeCounts: {} };
 const ep = (n: number, title: string) => ({ n, title, airDate: '2026-10-01', runtime: 45, overview: 'Synopsis' });
 const KEY = 'tsp.epNames';
 
