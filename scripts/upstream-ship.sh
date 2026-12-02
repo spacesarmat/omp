@@ -48,19 +48,30 @@ IFS=',' read -ra expected_workflows <<< "$EXPECTED"
 for wf in "${expected_workflows[@]}"; do
   wf="$(echo "$wf" | tr -d '[:space:]')"
   [ -n "$wf" ] || continue
-  run_id="$(echo "$json" | node scripts/upstream-gate.mjs dispatched "$wf")"
-  if [ -z "$run_id" ]; then
+  mapfile -t run_ids <<< "$(printf '%s' "$json" | node scripts/upstream-gate.mjs dispatched "$wf")"
+  if [ "${#run_ids[@]}" -eq 0 ] || [ -z "${run_ids[0]}" ]; then
     echo "::error::No successful dispatched $wf run for $SHA. Not merging and not releasing."
     exit 1
   fi
-  echo "trusted $wf run $run_id"
+  chosen="${run_ids[0]}"
   if [ "$wf" = "Desktop" ]; then
-    pkg="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" --jq '.jobs[] | select(.name == "package-windows") | .conclusion')"
-    if [ "$pkg" != "success" ]; then
-      echo "::error::Desktop run $run_id did not build Windows packages (conclusion: ${pkg:-absent}). Not merging and not releasing."
+    # Take the first dispatched run that built Windows packages: packaging is skipped by a smoke_only
+    # dispatch, so a later smoke-only run must not hide the updater's own comprehensive one.
+    chosen=""
+    for id in "${run_ids[@]}"; do
+      [ -n "$id" ] || continue
+      pkg="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" --jq '.jobs[] | select(.name == "package-windows") | .conclusion')"
+      if [ "$pkg" = "success" ]; then
+        chosen="$id"
+        break
+      fi
+    done
+    if [ -z "$chosen" ]; then
+      echo "::error::No dispatched Desktop run for $SHA built Windows packages. Not merging and not releasing."
       exit 1
     fi
   fi
+  echo "trusted $wf run $chosen"
 done
 
 head=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)

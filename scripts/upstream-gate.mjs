@@ -46,16 +46,20 @@ export function runsVerdict(runs, expected) {
 }
 
 /**
- * The run this workflow may trust for a given name: completed, successful and started by the updater
- * itself. The newest one wins, and an empty answer means "not there yet".
- * @returns {number|''}
+ * The runs this workflow may trust for a given name: completed, successful and started by the updater
+ * itself, newest first. An empty list means "none yet". Newest first, so the caller can take the first
+ * entry that also proves it was a full run: a later smoke-only dispatch must not hide the earlier
+ * comprehensive one.
+ * @returns {(number|string)[]}
  */
-export function dispatchedRunId(runs, name) {
+export function dispatchedRunIds(runs, name) {
   const list = Array.isArray(runs) ? runs : [];
-  const rows = list
+  return list
     .filter((r) => r && r.name === name && r.event === DISPATCHED && r.status === 'completed' && r.conclusion === 'success')
-    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  return rows.length ? rows[0].databaseId : '';
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    // gh run list names the id databaseId, the REST run object names it id.
+    .map((r) => (r.databaseId ?? r.id))
+    .filter((id) => id !== undefined && id !== null);
 }
 
 /** @returns {'pass'|'fail'|'wait'} */
@@ -85,8 +89,7 @@ if (cmd === 'runs') {
   process.stdout.write(runsVerdict(runs, expected) + '\n');
 }
 if (cmd === 'dispatched') {
-  // Prints the run id this workflow should inspect, or nothing when it is not there yet.
+  // Prints every trusted run id, newest first, so the caller can pick the first full one.
   const runs = JSON.parse(readFileSync(0, 'utf8') || '[]');
-  const id = dispatchedRunId(runs, process.argv[3] || '');
-  if (id !== '') process.stdout.write(id + '\n');
+  for (const id of dispatchedRunIds(runs, process.argv[3] || '')) process.stdout.write(id + '\n');
 }
