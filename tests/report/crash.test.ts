@@ -56,6 +56,26 @@ describe('crash report contract', () => {
     expect(new URLSearchParams(crashBody(small, true)).toString().length).toBeLessThanOrEqual(262144);
   });
 
+  it('measures text with a lone surrogate, which encodeURIComponent cannot survive', async () => {
+    // Chrome 61 and WebView 66 (both still supported) predate ES2019 well-formed JSON.stringify, so a
+    // half of a split emoji survives into the serialized payload, and scrub keeps it in the log text.
+    // The size count must not throw on it, or the report is lost before it is ever saved.
+    const { wireBytes } = await import('../../src/report/crash');
+    const { log, clearLog, logEntries } = await import('../../src/lib/log');
+    clearLog();
+    log('error', 'app', 'поломка \uD83D хвост строки');
+    const entry = logEntries()[logEntries().length - 1].x;
+    expect(() => encodeURIComponent(entry)).toThrow(URIError);
+    expect(() => wireBytes(entry)).not.toThrow();
+    expect(wireBytes(entry)).toBeGreaterThan(entry.length);
+    expect(wireBytes('abc')).toBe(3);
+    expect(wireBytes('ааа')).toBe(18);
+    const r = buildCrash({ kind: 'window', message: 'boom', stack: 'at run (a.js:1:1)', platform: 'phone' });
+    expect(r.logs).toContain('поломка');
+    expect(() => crashBody(r, true)).not.toThrow();
+    expect(new URLSearchParams(crashBody(r, true)).toString().length).toBeLessThanOrEqual(262144);
+  });
+
   it('does not keep the screenshot in local history', async () => {
     // The ring log is module state shared with the test above; the picture only survives a small body.
     const { clearLog } = await import('../../src/lib/log');

@@ -231,12 +231,16 @@ export function crashShotBytes(state, groupId, reportId) {
   }
   if (!buf || buf.length < 24) return null;
   // Signature alone is not enough: bytes that only start like an image would be served as one and the
-  // admin would see a broken picture. PNG needs its full 8-byte signature, an IHDR chunk first and an
-  // IEND trailer; JPEG needs SOI followed by a marker segment and an EOI trailer.
+  // admin would see a broken picture. PNG needs its full 8-byte signature, IHDR first with non-zero
+  // dimensions, at least one IDAT (a PNG without pixel data is not an image) and an IEND trailer;
+  // JPEG needs SOI followed by a marker segment and an EOI trailer.
   const png =
     buf.readUInt32BE(0) === 0x89504e47 &&
     buf.readUInt32BE(4) === 0x0d0a1a0a &&
     buf.toString('latin1', 12, 16) === 'IHDR' &&
+    buf.readUInt32BE(16) > 0 &&
+    buf.readUInt32BE(20) > 0 &&
+    buf.includes('IDAT', 0, 'latin1') &&
     buf.includes('IEND', buf.length - 16, 'latin1');
   const jpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff && buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
   if (png) return { buf, type: 'image/png' };

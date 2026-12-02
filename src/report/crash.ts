@@ -59,6 +59,49 @@ function scrubStack(stack: string): string {
   return text.length > 4000 ? text.slice(0, 4000) : text;
 }
 
+/** Characters encodeURIComponent leaves alone; everything else costs three bytes as %XX. */
+const WIRE_SAFE = /[A-Za-z0-9\-_.!~*'()]/;
+
+/**
+ * Size of a string once form encoded, counted by hand. encodeURIComponent throws URIError on a lone
+ * surrogate, and the supported old engines (Chrome 61, WebView 66) leave a half of a split emoji in
+ * text, so a size estimate must never be able to lose the report it measures.
+ */
+export function wireBytes(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) {
+      n += WIRE_SAFE.test(text[i]) ? 1 : 3;
+    } else if (c < 0x800) {
+      n += 6;
+    } else if (c >= 0xd800 && c <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 12;
+        i++;
+      } else {
+        n += 9;
+      }
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      n += 9;
+    } else {
+      n += 9;
+    }
+  }
+  return n;
+}
+
+/** Tail slice that cannot end on half of a surrogate pair. */
+function tail(text: string, take: number): string {
+  let out = text.slice(Math.max(0, text.length - take));
+  const first = out.charCodeAt(0);
+  if (first >= 0xdc00 && first <= 0xdfff) out = out.slice(1);
+  const last = out.charCodeAt(out.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+  return out;
+}
+
 export function buildCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }): CrashReport {
   const message = scrub(part.message || '').slice(0, 500);
   const stack = scrubStack(part.stack || '');
@@ -70,17 +113,19 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
   let screenshot = part.screenshot && part.screenshot.length <= CRASH_SHOT_LIMIT ? part.screenshot : '';
   let keptLogs = logs;
   const cost = (shot: string, logText: string) =>
-    encodeURIComponent(JSON.stringify({
-      kind: part.kind,
-      message,
-      stack,
-      logs: logText,
-      crumbs: crumbs.slice(),
-      comment: scrub(part.comment || '').slice(0, 1000),
-      screenshot: shot,
-      version: APP_VERSION,
-      platform: part.platform,
-    })).length;
+    wireBytes(
+      JSON.stringify({
+        kind: part.kind,
+        message,
+        stack,
+        logs: logText,
+        crumbs: crumbs.slice(),
+        comment: scrub(part.comment || '').slice(0, 1000),
+        screenshot: shot,
+        version: APP_VERSION,
+        platform: part.platform,
+      }),
+    );
   // billing reads /v1/crash with a 256 KiB body cap, and Cyrillic costs up to 9 bytes per character
   // once form encoded. Without this bound the whole report (not only the picture) is rejected by the
   // server, the queue never drains and every later report queues up behind it.
@@ -90,10 +135,10 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
     let hi = keptLogs.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      if (cost(screenshot, keptLogs.slice(keptLogs.length - mid)) <= CRASH_BODY_LIMIT) lo = mid;
+      if (cost(screenshot, tail(keptLogs, mid)) <= CRASH_BODY_LIMIT) lo = mid;
       else hi = mid - 1;
     }
-    keptLogs = keptLogs.slice(keptLogs.length - lo);
+    keptLogs = tail(keptLogs, lo);
   }
   return {
     kind: part.kind,
