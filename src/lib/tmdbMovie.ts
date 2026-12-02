@@ -1,11 +1,22 @@
 // The TMDB film of a title and year (a filmography entry that has to open its own card).
 import type { CatalogClient } from '../catalog/client';
 import type { CatalogCard } from '../catalog/tmdb';
+import { lang } from '../i18n';
 
 const cache = new Map<string, Promise<CatalogCard | null>>();
+let cacheLang = '';
+
+/** TMDB answers in the UI language, so a card found in another one must never be reused for this one. */
+function cacheFresh(): void {
+  const next = lang.peek();
+  if (next === cacheLang) return;
+  cacheLang = next;
+  cache.clear();
+}
 
 /** The film `title` of `year` (a year off by one when no exact one); null when TMDB has none or cannot be reached. */
 export function findMovie(c: CatalogClient, title: string, year: number): Promise<CatalogCard | null> {
+  cacheFresh();
   const key = title + '|' + year;
   const hit = cache.get(key);
   if (hit) return hit;

@@ -5,6 +5,7 @@ import {
 } from '../../src/lib/cleanNames';
 import { matchSeries, resetSeriesMatches } from '../../src/lib/seriesMatch';
 import { resetEpisodeNames, realEpisodeName } from '../../src/lib/episodeNames';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import { setCatalogProvider } from '../../src/catalog/activeCatalog';
 import { lang } from '../../src/i18n';
 import type { Torrent } from '../../src/api/types';
@@ -47,12 +48,16 @@ beforeEach(() => {
   resetSeriesMatches();
   resetEpisodeNames();
   resetCleanNames();
+  localStorage.removeItem('tsp.movieTmdb');
+  resetMovieNames();
   lang.value = 'ru';
   setCatalogProvider(() => Promise.resolve(catalog() as any));
 });
 afterEach(() => {
   setCatalogProvider(null);
   lang.value = 'ru';
+  localStorage.removeItem('tsp.movieTmdb');
+  resetMovieNames();
 });
 
 describe('torrentName: the TV names a torrent like the phone', () => {
@@ -85,6 +90,25 @@ describe('torrentName: the TV names a torrent like the phone', () => {
     expect(seriesGroupOf(film, list)).toBeNull();
     expect(torrentName(film, list)).toBe('Signal One');
     expect(torrentName(avatar, list)).toBe('Аватар: Пламя и Пепел');
+  });
+
+  it('uses sibling releases as a fallback and prefers the selected release if both are named', () => {
+    const alternate = { ...film, hash: 'alternate' };
+    rememberMovie(alternate.hash, { id: 7, title: 'Имя другой раздачи', year: 2026 });
+    expect(torrentName(film, [film, alternate], [alternate.hash])).toBe('Имя другой раздачи');
+
+    rememberMovie(film.hash, { id: 7, title: 'Имя выбранной раздачи', year: 2026 });
+    expect(torrentName(film, [film, alternate], [alternate.hash])).toBe('Имя выбранной раздачи');
+  });
+
+  it('prefers the saved TMDB title of a film over the release name', () => {
+    rememberMovie(film.hash, { id: 77, title: 'Тихий сигнал', year: 2026 }, 1);
+    expect(torrentName(film, list)).toBe('Тихий сигнал');
+    // a film nobody has opened yet keeps the short title of its release
+    expect(torrentName(avatar, list)).toBe('Аватар: Пламя и Пепел');
+    localStorage.removeItem('tsp.movieTmdb');
+    resetMovieNames();
+    expect(torrentName(film, list)).toBe('Signal One');
   });
 });
 

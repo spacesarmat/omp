@@ -14,6 +14,7 @@ import { torrents, libraryTab, libraryQuery, librarySearchOpen } from '../../src
 import { reloadProgress, saveProgress, serverViewed } from '../../src/store/progress';
 import { applyLanguageSetting } from '../../src/i18n';
 import { acceptConfirm, confirmText, mountConfirmHost, unmountConfirmHost } from './confirmHost';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import { libraryTitle } from '../../src/lib/libraryView';
 import { setCatalogClientForTests } from '../src/catalog/phoneCatalog';
 import { resetSeriesMatches } from '../../src/lib/seriesMatch';
@@ -77,6 +78,7 @@ function tap(card: Element) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   localStorage.clear();
+  resetMovieNames();
   reloadTvs();
   reloadProgress();
   for (const s of servers.value.slice()) removeServer(s.id);
@@ -210,6 +212,26 @@ describe('series grouping', () => {
     const C: Torrent = { hash: 'c', title: 'Third Show / 2024 / WEB-DL 1080p', category: 'tv', stat: 3, data: files(['S01E01.mkv']) };
     const items = groupLibrary([A, B, C]);
     expect(items.map((x) => x.kind)).toEqual(['torrent', 'torrent', 'torrent']);
+  });
+});
+
+describe('Library film card', () => {
+  it('uses the saved title from an older release in every library view', async () => {
+    serverList = [
+      { ...M1, title: 'Quiet Signal (2024) 2160p' },
+      { ...M2, title: 'Quiet Signal (2024) 1080p' },
+    ];
+    torrents.value = serverList;
+    rememberMovie(M2.hash, { id: 7, title: 'Тихий сигнал', year: 2024 });
+    resetMovieNames();
+
+    mount();
+    await flush();
+    for (const view of ['large', 'small', 'list', 'compact'] as const) {
+      act(() => updateSettings({ libraryView: view }));
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0].querySelector('.m-card-title, .m-crow-title')?.textContent).toBe('Тихий сигнал');
+    }
   });
 });
 

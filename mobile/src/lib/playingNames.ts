@@ -2,7 +2,7 @@
 // torrent) and the episode line «S02E01 · Спокойная жизнь» (the code and the real TMDB name, if any). Never a file
 // name or a raw tracker title. Used by «Сейчас на ТВ» and by the «Откуда смотреть?» sheet.
 import { useEffect, useState } from 'preact/hooks';
-import { t } from '../../../src/i18n';
+import { lang, t } from '../../../src/i18n';
 import type { Torrent } from '../../../src/api/types';
 import type { PlayerState } from '../../../src/phone/protocol';
 import { displayTitle } from '../ui/displayTitle';
@@ -11,7 +11,7 @@ import { libraryTitle } from '../../../src/lib/libraryView';
 import { parseTorrentData } from '../../../src/api/torrserver';
 import { seriesMatchVersion } from '../../../src/lib/seriesMatch';
 import { torrentName as cleanTorrentName } from '../../../src/lib/cleanNames';
-import { realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from '../../../src/lib/episodeNames';
+import { cachedEpisodeName, realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from '../../../src/lib/episodeNames';
 import { torrents } from '../../../src/store/library';
 
 const httpPoster = (u: string | undefined) => (/^https?:\/\//i.test(u || '') ? String(u) : '');
@@ -95,12 +95,13 @@ export function episodeNameOf(tor: Torrent, path: string): Promise<string> {
   if (pe.episode === null || pe.season === null) return Promise.resolve('');
   const season = pe.season;
   const ep = pe.episode;
+  const at = lang.peek();
   return showForTorrent(tor)
     .then((show) => (show ? seasonEpisodes(show, season) : {}))
     .then(
       (m: { [n: number]: { title: string } }) => {
         const name = m[ep] ? realEpisodeName(m[ep].title) : '';
-        if (name) rememberEpisodeName(tor.hash, season, ep, name);
+        if (name) rememberEpisodeName(tor.hash, season, ep, name, at);
         return name;
       },
       () => '',
@@ -220,12 +221,22 @@ export function useNextEpisodeTitle(s: PlayerState | null): string {
     };
   }, [key]);
   if (!s) return '';
+  // the playing torrent's hash: the release may be on the TV and not in the phone's «Мои»
+  const named = tor ? tor.hash : s.hash || '';
   const code = path ? episodeLabel(path) : '';
   if (code) {
-    const known = tmdb.key === key ? tmdb.name : '';
+    const pe = parseEpisode(path);
+    const saved = pe.season !== null && pe.episode !== null ? cachedEpisodeName(named, pe.season, pe.episode) : '';
+    // the saved title shows at once; the fresh answer replaces it when it arrives
+    const known = (tmdb.key === key ? tmdb.name : '') || saved;
     return episodeLine(code, known, tor ? spansSeasons(filesOfTorrent(tor)) : false);
   }
-  return s.next ? nextCardTitle(s.next.title) : '';
+  if (!s.next) return '';
+  // the next file's own TMDB name, when this device already knows it: the card reads «Серия 12 · Пирамида»
+  const nextCode = episodeLabel(s.next.title);
+  const pe = nextCode ? parseEpisode(s.next.title) : { season: null, episode: null };
+  const known = pe.season !== null && pe.episode !== null ? cachedEpisodeName(named, pe.season, pe.episode) : '';
+  return nextCardTitle(s.next.title, known);
 }
 
 export function usePlayingNames(s: PlayerState | null): { title: string; sub: string } {

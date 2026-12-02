@@ -7,10 +7,10 @@ import { NowPlaying } from '../src/screens/NowPlaying';
 import { nowPlaying, lastSeen, setPlayerLinkDeps } from '../src/tv/playerLink';
 import { reloadTvs, saveTv } from '../src/tv/tvStore';
 import { setCatalogClientForTests } from '../src/catalog/phoneCatalog';
-import { resetEpisodeNames } from '../../src/lib/episodeNames';
+import { rememberEpisodeName, resetEpisodeNames } from '../../src/lib/episodeNames';
 import { matchSeries, resetSeriesMatches } from '../../src/lib/seriesMatch';
 import { singleGroup } from '../../src/lib/seriesGroups';
-import { episodeLine, launchLabel, looksLikeName, nextCardTitle, nextPlayablePath, readableFileLabel, subtitleEpisodeName, torrentName } from '../src/lib/playingNames';
+import { episodeLine, launchLabel, looksLikeName, nextCardTitle, nextPlayablePath, readableFileLabel, subtitleEpisodeName, torrentName, useNextEpisodeTitle } from '../src/lib/playingNames';
 import { torrentName as tvTorrentName } from '../../src/lib/cleanNames';
 import { miniTitle } from '../src/ui/MiniPlayer';
 import { torrents } from '../../src/store/library';
@@ -56,6 +56,10 @@ const state = (o: Partial<PlayerState>): PlayerState => ({
   time: 10, duration: 100, paused: false, buffering: false, audio: { list: [], sel: 0 }, subs: { list: [], sel: 'off' }, next: null, ...o,
 });
 
+function Next({ player }: { player: PlayerState }) {
+  return <>{useNextEpisodeTitle(player)}</>;
+}
+
 let el: HTMLElement;
 beforeEach(() => {
   localStorage.clear();
@@ -68,6 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   if (el) act(() => render(null, el));
+  resetEpisodeNames();
   setCatalogClientForTests(null);
   setPlayerLinkDeps(null);
   nowPlaying.value = null;
@@ -105,6 +110,28 @@ describe('playing names', () => {
       { id: 2, path: 'Show.S01E01.srt', length: 1 },
       { id: 3, path: 'Show.S01E02.mkv', length: 1 },
     ] } as Torrent, 1)).toBe('Show.S01E02.mkv');
+  });
+
+  it('uses the saved name of the next local file before TMDB replies', async () => {
+    fake();
+    localStorage.setItem('tsp.epNames', JSON.stringify({ ru: { 'dm:2:2': 'Переправа' } }));
+    el = document.createElement('div');
+    act(() => render(<Next player={state({ next: { title: 'S02E09' } })} />, el));
+    expect(el.textContent).toBe('Серия 2 · Переправа');
+    await flush();
+    // TMDB returned a generic title for episode two, so the saved name stays on screen.
+    expect(el.textContent).toBe('Серия 2 · Переправа');
+  });
+
+  it('uses the TV release hash for the next episode when the release is absent on the phone', () => {
+    rememberEpisodeName('remote', 2, 1, 'Текущий эпизод');
+    rememberEpisodeName('remote', 2, 2, 'Переправа');
+    rememberEpisodeName('different', 2, 3, 'Чужое имя');
+    el = document.createElement('div');
+    act(() => render(<Next player={state({ hash: 'REMOTE', next: { title: 'Dark.Matter.S02E02.mkv' } })} />, el));
+    expect(el.textContent).toBe('Серия 2 · Переправа');
+    act(() => render(<Next player={state({ hash: 'REMOTE', next: { title: 'Dark.Matter.S02E03.mkv' } })} />, el));
+    expect(el.textContent).toBe('Серия 3');
   });
 
   it('the mini player line: the episode name when real, else the code with the series; a film by its name', () => {

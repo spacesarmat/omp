@@ -9,6 +9,8 @@ The English translation covers the latest versions only; the full history (in Ru
 - [tech] The error log became readable: repeats of the same entry inside five minutes fold into one line with a counter (x84) instead of filling the 500-entry ring
 - [tech] A failed background server poll is logged as warn, not error, and a server shows as a role: "built-in", a site name or a short tag. It is now clear which server does not answer, and addresses still never reach the log
 - [tech] A log line in a crash report carries its time, and a span when the event repeated. Tapping an unreachable TV is no longer logged as an unhandled app error and no longer files a phantom crash in the admin panel
+- Films in "My" are named by their TMDB title instead of the file name: the match is remembered and survives a restart and a language change
+- TMDB episode titles are remembered across restarts too: the season list no longer waits on TMDB to show an episode name
 
 ## 0.30.5-beta.5
 

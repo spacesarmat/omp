@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, h } from 'preact';
 import { act } from 'preact/test-utils';
 import { init } from '@noriginmedia/norigin-spatial-navigation';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import { LibraryScreen } from '../../src/screens/Library';
 import { servers, activeServerId, addServer, setActiveServer } from '../../src/store/servers';
 import { torrents, resetLibrary } from '../../src/store/library';
@@ -27,6 +28,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   localStorage.clear();
+  resetMovieNames();
   servers.value = [];
   activeServerId.value = null;
   document.body.innerHTML = '';
@@ -87,6 +89,22 @@ describe('LibraryScreen on the TV: short titles and series tiles', () => {
     expect(tiles[0].querySelector('.tile-count')!.textContent).toBe('2');
     expect(tiles[0].querySelector('.tile-meta')!.textContent).toContain('2 раздачи');
   });
+  it('names the film tile from a saved match on its older release', async () => {
+    const fixture = [
+      { hash: 'f1', title: 'Quiet Signal (2024) 2160p', category: 'movie', stat: 3, timestamp: 9, data: file('Quiet.Signal.2024.2160p.mkv') },
+      { hash: 'f2', title: 'Quiet Signal (2024) 1080p', category: 'movie', stat: 3, timestamp: 8, data: file('Quiet.Signal.2024.1080p.mkv') },
+    ];
+    mockFetch((url) => ({ body: url.indexOf('/torrents') >= 0 ? JSON.stringify(fixture) : '[]' }));
+    torrents.value = fixture;
+    rememberMovie('f2', { id: 7, title: 'Тихий сигнал', year: 2024 });
+    resetMovieNames();
+
+    const host = mount();
+    await flush();
+    expect(host.querySelectorAll('.tile')).toHaveLength(1);
+    expect(host.querySelector('.tile-title')?.textContent).toBe('Тихий сигнал');
+  });
+
   it('shows a film with the short title and the year', async () => {
     const host = mount();
     await flush();

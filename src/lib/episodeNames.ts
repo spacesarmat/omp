@@ -11,6 +11,7 @@ import { lang, t } from '../i18n';
 import { airDateText } from './seriesStatus';
 import { parseEpisode, type TorrentFile } from './episodes';
 import { resetSeasonTotals } from './episodesOutOf';
+import { isObject, loadJson, saveJson } from '../store/storage';
 
 export interface ShowInfo {
   id: number;
@@ -31,15 +32,108 @@ const shows = new Map<string, Promise<ShowInfo | null>>();
 const episodeNames = new Map<string, string>();
 let nameLang = '';
 
+// The names live on the device as well (tsp.epNames), for the language they were read in: after a restart the
+// series rows show «Пирамида» at once instead of the episode code until TMDB answers again.
+const NAMES_KEY = 'tsp.epNames';
+/** How many episode titles are kept per language; the oldest are dropped first. */
+export const EP_MAX = 400;
+let saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
+/** language|key -> what the next flush writes; an empty name removes exactly that episode's title. */
+let pending: { [mark: string]: { l: string; key: string; name: string } } = {};
+
+type Buckets = { [language: string]: { [key: string]: string } };
+
+function readBuckets(): Buckets {
+  const raw = loadJson<unknown>(NAMES_KEY, {}, isObject);
+  const out: Buckets = {};
+  if (!isObject(raw)) return out;
+  Object.keys(raw).forEach((l) => {
+    const m = raw[l];
+    if (l.length > 8 || !isObject(m)) return;
+    const clean: { [key: string]: string } = {};
+    Object.keys(m).forEach((k) => {
+      const v = m[k];
+      if (typeof v === 'string' && v && Object.keys(clean).length < EP_MAX) clean[k] = v.slice(0, 200);
+    });
+    if (Object.keys(clean).length) out[l] = clean;
+  });
+  return out;
+}
+
+function loadNames(): void {
+  const m = readBuckets()[nameLang] || {};
+  Object.keys(m).forEach((k) => {
+    if (episodeNames.size < EP_MAX) episodeNames.set(k, m[k]);
+  });
+  // a name written this second has not reached storage yet (the save is debounced): it belongs here too
+  Object.keys(pending).forEach((mark) => {
+    const w = pending[mark];
+    if (w.l !== nameLang) return;
+    if (w.name) episodeNames.set(w.key, w.name);
+    else episodeNames.delete(w.key);
+  });
+}
+
+function flushNames(): void {
+  saveTimer = 0;
+  const buckets = readBuckets();
+  Object.keys(pending).forEach((mark) => {
+    const w = pending[mark];
+    const m = buckets[w.l] || {};
+    if (w.name) m[w.key] = w.name;
+    else delete m[w.key];
+    if (Object.keys(m).length) buckets[w.l] = m;
+    else delete buckets[w.l];
+  });
+  pending = {};
+  Object.keys(buckets).forEach((l) => {
+    const keys = Object.keys(buckets[l]);
+    if (keys.length > EP_MAX) keys.slice(0, keys.length - EP_MAX).forEach((k) => delete buckets[l][k]);
+  });
+  saveJson(NAMES_KEY, buckets);
+}
+
+/** One write per burst of loads: a season screen fills dozens of names at once. */
+function scheduleSave(): void {
+  if (saveTimer) return;
+  saveTimer = setTimeout(flushNames, 1000);
+}
+
+function trimNames(): void {
+  while (episodeNames.size > EP_MAX) {
+    const first = episodeNames.keys().next();
+    if (first.done) break;
+    episodeNames.delete(first.value);
+  }
+}
+
 function namesFresh(): void {
   const next = lang.peek();
   if (next === nameLang) return;
   nameLang = next;
   episodeNames.clear();
+  loadNames();
 }
 
 function episodeNameKey(hash: string, season: number, episode: number): string {
   return hash.toLowerCase() + ':' + season + ':' + episode;
+}
+
+/**
+ * The saved names of one season of this torrent, for the first paint: without them a season screen shows bare
+ * codes until TMDB answers again, and the saved titles would only be used by rows that read the cache directly.
+ * A seeded row has no air date, so an announced-episode list never invents one from it.
+ */
+export function savedSeasonNames(hash: string, season: number): { [ep: number]: Episode } {
+  namesFresh();
+  const out: { [ep: number]: Episode } = {};
+  const prefix = (hash || '').toLowerCase() + ':' + season + ':';
+  episodeNames.forEach((name, key) => {
+    if (key.indexOf(prefix) !== 0) return;
+    const n = +key.slice(prefix.length);
+    if (n > 0) out[n] = { n: n, title: name, airDate: '', runtime: 0, overview: '' };
+  });
+  return out;
 }
 
 /** A TMDB episode title already loaded for this file, in the current language. */
@@ -50,28 +144,76 @@ export function cachedEpisodeName(hash: string, season: number | null, episode: 
 }
 
 /** Remember a real episode title so playback can send it without waiting on TMDB again. An empty name drops the old one. */
-export function rememberEpisodeName(hash: string, season: number, episode: number, name: string): void {
+/** Remember a real episode title so playback and the lists can show it without waiting on TMDB again. An empty
+ * name drops the old one. `at` is the language the answer came in: a season request that finishes after the
+ * person switched the language must not file a foreign title under the new one. */
+export function rememberEpisodeName(hash: string, season: number, episode: number, name: string, at?: string): void {
   if (!hash) return;
   namesFresh();
   const key = episodeNameKey(hash, season, episode);
   const real = realEpisodeName(name);
-  if (real) episodeNames.set(key, real);
-  else episodeNames.delete(key);
+  const language = at || nameLang;
+  if (real) {
+    if (language === nameLang) episodeNames.set(key, real);
+    trimNames();
+  } else if (language === nameLang) {
+    episodeNames.delete(key);
+  }
+  // an empty name removes this episode's title only: a season where TMDB named two of ten episodes
+  // must not lose the other eight. Clearing a whole torrent is forgetEpisodeNames' job.
+  pending[language + '|' + key] = { l: language, key: key, name: real };
+  scheduleSave();
 }
 
-/** Drop saved titles for these torrents. A corrected show must not keep the previous show's names. */
-export function forgetEpisodeNames(hashes: string[]): void {
-  const drop = new Set(hashes.map((h) => h.toLowerCase()));
-  Array.from(episodeNames.keys()).forEach((key) => {
-    if (drop.has(key.split(':')[0])) episodeNames.delete(key);
+/** Store the real names of a season: a TMDB placeholder («Episode 7») must never delete a saved title. */
+export function rememberSeasonNames(hash: string, season: number, eps: { [ep: number]: Episode }, at?: string): void {
+  Object.keys(eps || {}).forEach((k) => {
+    const row = eps[+k];
+    if (row && realEpisodeName(row.title)) rememberEpisodeName(hash, season, +k, row.title, at);
   });
+}
+
+/** Drop saved titles for these torrents. A corrected show must not keep the previous show's names, in any language. */
+export function forgetEpisodeNames(hashes: string[]): void {
+  namesFresh();
+  const drop = new Set(hashes.map((h) => h.toLowerCase()));
+  const belongs = (key: string) => drop.has(key.split(':')[0]);
+  let gone = false;
+  Array.from(episodeNames.keys()).forEach((key) => {
+    if (!belongs(key)) return;
+    episodeNames.delete(key);
+    pending[nameLang + '|' + key] = { l: nameLang, key: key, name: '' };
+    gone = true;
+  });
+  // a title stored in another language is not in the live map, so storage is walked as well
+  const buckets = readBuckets();
+  Object.keys(buckets).forEach((l) => {
+    Object.keys(buckets[l]).forEach((key) => {
+      if (!belongs(key)) return;
+      pending[l + '|' + key] = { l: l, key: key, name: '' };
+      gone = true;
+    });
+  });
+  // a name that has not reached storage yet (the save is debounced) must not land after the correction
+  Object.keys(pending).forEach((mark) => {
+    if (!belongs(pending[mark].key)) return;
+    pending[mark] = { l: pending[mark].l, key: pending[mark].key, name: '' };
+    gone = true;
+  });
+  // a correction writes at once: waiting for the debounce could let a language reload read the old bucket
+  if (gone) flushNames();
 }
 
 /** Forget the matched shows (tests). */
 export function resetEpisodeNames(): void {
   shows.clear();
   episodeNames.clear();
+  pending = {};
   nameLang = '';
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+  }
   resetSeasonTotals();
 }
 

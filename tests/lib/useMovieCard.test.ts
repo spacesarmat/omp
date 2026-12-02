@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
-import { useMovieCard } from '../../src/lib/useMovieCard';
+import { cachedMovieId, useMovieCard } from '../../src/lib/useMovieCard';
+import { movieName, rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import { setCatalogProvider } from '../../src/catalog/activeCatalog';
 import type { Torrent } from '../../src/api/types';
 
@@ -25,6 +26,8 @@ async function mount(tor?: Torrent) {
 
 afterEach(() => {
   act(() => render(null, host));
+  localStorage.removeItem('tsp.movieTmdb');
+  resetMovieNames();
   setCatalogProvider(null);
   search.mockReset();
   card.mockReset();
@@ -39,6 +42,27 @@ describe('useMovieCard', () => {
     await mount({ hash: 'mc1', title: 'Тихий сигнал / Quiet Signal (2023) BDRip 1080p', category: 'movie' } as Torrent);
     expect(search).toHaveBeenCalledWith('Тихий сигнал', 1);
     expect(seen).toEqual({ kind: 'movie', id: 8, cast: [] });
+  });
+  it('persists a successful match for the library to read after a reload', async () => {
+    const hash = 'saved-match';
+    setCatalogProvider(() => Promise.resolve(stub));
+    search.mockResolvedValue({ items: [item('movie', 18, 2022)], pages: 1 });
+    card.mockResolvedValue({ kind: 'movie', id: 18, title: 'Тихие воды', year: 2022, cast: [] });
+    await mount({ hash, title: 'Still Waters (2022) BDRip 1080p', category: 'movie' } as Torrent);
+    resetMovieNames();
+    expect(movieName(hash)).toBe('Тихие воды');
+  });
+
+  it('returns a saved id for an unopened release even if TMDB is offline', async () => {
+    const hash = 'offline-match';
+    rememberMovie(hash, { id: 19, title: 'Тихая ночь', year: 2022 });
+    resetMovieNames();
+    expect(cachedMovieId(hash.toUpperCase())).toBe(19);
+    expect(cachedMovieId('unknown-match')).toBe(0);
+    setCatalogProvider(() => Promise.reject(new Error('catalog:offline')));
+    await mount({ hash, title: 'Silent Night (2022)', category: 'movie' } as Torrent);
+    expect(cachedMovieId(hash)).toBe(19);
+    expect(movieName(hash)).toBe('Тихая ночь');
   });
   it('never asks for a series', async () => {
     setCatalogProvider(() => Promise.resolve(stub));

@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { groupPhoneLibrary, filmReleases, phoneItemHashes } from '../src/lib/filmGroups';
 import { reloadProgress, saveProgress, serverViewed } from '../../src/store/progress';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import type { Torrent } from '../../src/api/types';
 
 const film = (hash: string, title: string, timestamp: number): Torrent => ({ hash, title, category: 'movie', stat: 3, torrent_size: 1, timestamp });
@@ -13,8 +14,23 @@ const S1: Torrent = { hash: 's1', title: 'Тёмная материя / Dark Mat
 
 beforeEach(() => {
   localStorage.clear();
+  resetMovieNames();
   reloadProgress();
   serverViewed.value = [];
+});
+
+describe('film groups and a TMDB id learned later', () => {
+  const X1 = film('x1', 'Северный маяк / Northern Beacon (2021) WEB-DL 1080p', 5);
+  const X2 = film('x2', 'Маяк на севере / Beacon North (2022) BDRip 2160p', 6);
+
+  it('regroups the same array instance when a match arrives', () => {
+    const list = [X1, X2];
+    expect(filmReleases(list, X1).map((t) => t.hash)).toEqual(['x1']);
+    // the library array is untouched: only the saved TMDB ids changed
+    rememberMovie('x1', { id: 900, title: 'Маяк', year: 2021 }, 1);
+    rememberMovie('x2', { id: 900, title: 'Маяк', year: 2021 }, 2);
+    expect(filmReleases(list, X1).map((t) => t.hash).sort()).toEqual(['x1', 'x2']);
+  });
 });
 
 describe('groupPhoneLibrary', () => {
@@ -64,6 +80,22 @@ describe('groupPhoneLibrary', () => {
 });
 
 describe('filmReleases', () => {
+  it('rebuilds release groups when the library list is replaced', () => {
+    const initial = [A1, OTHER];
+    expect(filmReleases(initial, A1)).toEqual([A1]);
+    expect(filmReleases(initial, OTHER)).toEqual([OTHER]);
+
+    // Neither release title matches. A saved TMDB id links the aliases even before either is opened.
+    rememberMovie(A1.hash, { id: 10, title: 'Полуночный архив', year: 2026 });
+    rememberMovie(OTHER.hash, { id: 10, title: 'Полуночный архив', year: 2026 });
+    resetMovieNames();
+    const refreshed = initial.slice();
+    expect(filmReleases(refreshed, A1)).toEqual([A1, OTHER]);
+    expect(filmReleases(refreshed, OTHER)).toEqual([A1, OTHER]);
+
+    expect(filmReleases([A1], A1)).toEqual([A1]);
+  });
+
   it('lists the releases of the film, itself included; none for a lone film or a series', () => {
     expect(filmReleases([A1, OTHER, A2], A2).map((x) => x.hash)).toEqual(['a1', 'a2']);
     expect(filmReleases([A1, OTHER], OTHER).map((x) => x.hash)).toEqual(['b1']);
