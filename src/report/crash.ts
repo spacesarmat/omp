@@ -8,7 +8,9 @@ import { APP_VERSION } from '../version';
 import type { SourceContext } from '../sources/types';
 
 const KEY = 'omp.crashQueue';
+const RECENT = 'omp.crashRecent';
 const MAX_QUEUE = 20;
+const MAX_RECENT = 10;
 const HOUR = 60 * 60 * 1000;
 
 export type CrashReport = {
@@ -79,6 +81,13 @@ function readQueue(): CrashReport[] {
   return raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
 }
 
+/** Bounded local history that survives a successful upload, so the on-device export always has the last reports. */
+function pushRecent(report: CrashReport): void {
+  const raw = loadJson<unknown>(RECENT, [], Array.isArray);
+  const list = (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  saveJson(RECENT, list.concat([report]).slice(-MAX_RECENT));
+}
+
 export function queueCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }, now = Date.now()): CrashReport | null {
   if (settings.value.diagnostics === false) return null;
   const report = buildCrash(part);
@@ -87,6 +96,7 @@ export function queueCrash(part: { kind: string; message: string; stack?: string
   seen.set(report.fingerprint, now);
   const next = readQueue().concat([report]).slice(-MAX_QUEUE);
   saveJson(KEY, next);
+  pushRecent(report);
   return report;
 }
 
@@ -169,6 +179,19 @@ export function sendManualReport(ctx: () => SourceContext, platform: string, com
 /** Queued (not yet delivered) crash reports, oldest first. Lets the device surface the full report, not just ring lines. */
 export function queuedCrashReports(): CrashReport[] {
   return readQueue();
+}
+
+/** Local history that survives a successful upload — the device export uses this so online reports are never lost. */
+export function recentCrashReports(): CrashReport[] {
+  const raw = loadJson<unknown>(RECENT, [], Array.isArray);
+  return (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+}
+
+/** Clears both the upload queue and the export history (and the dedup cache), used by the Log screen's Clear action. */
+export function clearCrashReports(): void {
+  saveJson(KEY, []);
+  saveJson(RECENT, []);
+  seen.clear();
 }
 
 /** A single report as readable text: header + message + full (multiline) stack + crumbs + a bounded log tail. */

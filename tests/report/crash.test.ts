@@ -7,6 +7,9 @@ import {
   formatCrashReport,
   ingestNativeQueue,
   queuedCrashReports,
+  recentCrashReports,
+  clearCrashReports,
+  queueCrash,
 } from '../../src/report/crash';
 
 describe('crash report contract', () => {
@@ -47,5 +50,16 @@ describe('crash report contract', () => {
     expect(anr && anr.stack).toContain('at c');
     const crash = after.slice(before).find((r) => r.kind === 'crash');
     expect(crash && crash.message).toContain('boom');
+  });
+
+  it('keeps a local history that survives, and Clear empties queue + history', () => {
+    clearCrashReports();
+    const rep = queueCrash({ kind: 'native', message: 'clearprobe-' + Date.now(), stack: 'at zzz (X.kt:1:1)', platform: 'phone' });
+    expect(rep).not.toBeNull();
+    expect(recentCrashReports().some((r) => r.message.startsWith('clearprobe-'))).toBe(true);
+    expect(queuedCrashReports().some((r) => r.message.startsWith('clearprobe-'))).toBe(true);
+    clearCrashReports();
+    expect(recentCrashReports().length).toBe(0);
+    expect(queuedCrashReports().length).toBe(0);
   });
 });

@@ -22,13 +22,14 @@ import {
   type LogEntry,
   type LogInfo,
 } from '../../../src/lib/log';
-import { queuedCrashReports, formatCrashReport } from '../../../src/report/crash';
+import { recentCrashReports, formatCrashReport, clearCrashReports } from '../../../src/report/crash';
 
-/** The full crash/ANR reports queued locally (multi-line), appended to the ring-log export so a user's
- *  report matches what reaches the admin dashboard instead of only the 300-char ring lines. */
+/** The full crash/ANR reports kept locally (multi-line), appended to the ring-log export so a user's
+ *  report matches what reaches the admin dashboard instead of only the 300-char ring lines. Uses the
+ *  history (survives upload), not the pending queue. */
 function crashSection(max = 3): string {
   try {
-    const list = queuedCrashReports().slice(-max);
+    const list = recentCrashReports().slice(-max);
     if (!list.length) return '';
     return '\n\n=== CRASH REPORTS ===\n' + list.map(formatCrashReport).join('\n');
   } catch {
@@ -106,6 +107,7 @@ export async function shareLog(): Promise<void> {
 export async function clearWithConfirm(): Promise<void> {
   if (!(await actions.confirm(t('tvSettings.clearLogAsk')))) return;
   clearLog();
+  clearCrashReports();
   showToast(t('log.cleared'));
 }
 
