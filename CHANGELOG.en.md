@@ -4,7 +4,7 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.30.5-beta.5
 
 - [phone] The built-in TorrServer updates inside the app: it offers the build the app can install itself and no longer sends you to a GitHub release page
 - [phone] When the wanted build is already downloaded but the server still runs the old one, "Update" restarts the server so it picks that build up

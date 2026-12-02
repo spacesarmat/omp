@@ -2,7 +2,7 @@
 
 <!-- Markers [phone] [tv] [lg] [atv] [tech]: see docs/changelog-markers.md. [tech] bullets are technical or admin-only and never reach users. -->
 
-## Не выпущено
+## 0.30.5-beta.5
 
 - [phone] Обновление встроенного TorrServer идёт внутри приложения: оно предлагает ту сборку, которую умеет поставить само, и не отправляет на страницу релиза GitHub
 - [phone] Если нужная сборка уже скачана, а сервер ещё крутит старую, «Обновить» перезапускает сервер, и тот подхватывает нужную сборку
