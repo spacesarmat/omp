@@ -5,7 +5,9 @@ import {
   SEND_MIN_MS,
   STALE_MS,
   countNew,
+  claimNotices,
   dropStale,
+  finishNotice,
   formatNotice,
   markSent,
   parseReport,
@@ -88,6 +90,31 @@ const account = (over = {}) => ({ id: 'acc', telegramId: '55', lang: 'ru', ...ov
 const state = (b) => ({ accounts: [account()], subsFindings: { acc: b } });
 
 describe('planNotifies', () => {
+  it('a subscriptionId that names an inherited property cannot break the planner', () => {
+    const rows = [
+      { subId: 'constructor', hash: H, title: 'Хитрая', at: now },
+      { subId: 'toString', hash: H2, title: 'Тоже хитрая', at: now },
+      { subId: 's3', hash: 'c'.repeat(40), title: 'Обычная', at: now },
+    ];
+    const plan = planNotifies(state({ rows, lastSent: 0 }), now, () => true);
+    expect(plan.map((p) => p.subId).sort()).toEqual(['constructor', 's3', 'toString']);
+    expect(plan.every((p) => p.rows.length === 1)).toBe(true);
+  });
+  it('one account can hold several letters of the same tick, and each finishes on its own', () => {
+    const rows = [
+      { subId: 's1', hash: H, title: 'Первая', at: now },
+      { subId: 's2', hash: H2, title: 'Вторая', at: now },
+    ];
+    const c = claimNotices(state({ rows, lastSent: 0 }), now, () => true);
+    expect(c.list.length).toBe(2);
+    const done = finishNotice(c.state, c.list[0], true, now + 1);
+    // the second letter is still owed: it must stay claimed for releaseStaleClaims
+    expect(done.subsFindings.acc.claims.length).toBe(1);
+    expect(done.subsFindings.acc.claims[0].rows.map((r: { hash: string }) => r.hash)).toEqual([H2]);
+    const second = finishNotice(done, done.subsFindings.acc.claims[0], false, now + 2);
+    expect(second.subsFindings.acc.claims).toEqual([]);
+    expect(second.subsFindings.acc.rows.map((r: { hash: string }) => r.hash)).toEqual([H2]);
+  });
   it('needs a linked Telegram and rows', () => {
     const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];
     expect(planNotifies(state({ rows, lastSent: 0 }), now, () => true).length).toBe(1);

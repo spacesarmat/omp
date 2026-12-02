@@ -153,10 +153,11 @@ export function planNotifies(state, now, isActive) {
     if (typeof isActive === 'function' && !isActive(acc.id)) continue;
     const fresh = b.rows.filter((r) => !r.at || now - r.at <= STALE_MS);
     if (!fresh.length) continue;
-    // one subscription per message: a letter that mixes two searches would name the wrong one
-    const bySub = {};
+    // one subscription per message: a letter that mixes two searches would name the wrong one.
+    // Object.create(null): a reported subscriptionId of "constructor" must not meet an inherited method
+    const bySub = Object.create(null);
     for (const r of fresh) {
-      if (!bySub[r.subId]) bySub[r.subId] = [];
+      if (!Object.prototype.hasOwnProperty.call(bySub, r.subId)) bySub[r.subId] = [];
       if (bySub[r.subId].length < BATCH_MAX) bySub[r.subId].push(r);
     }
     Object.keys(bySub).forEach((subId) => {
@@ -254,8 +255,13 @@ export function finishNotice(state, claim, ok, now) {
   const all = state.subsFindings || {};
   const b = all[claim.accountId];
   if (!b) return state;
-  const next = { ...b, claims: (b.claims || []).filter((c) => c !== claim && !(c.at === claim.at && c.chatId === claim.chatId)) };
+  // one account can have several claims from the same tick (one per subscription): only the finished
+  // batch may leave the list, the others must survive for releaseStaleClaims
   const batch = claim.batch || '';
+  const next = {
+    ...b,
+    claims: (b.claims || []).filter((c) => c !== claim && (batch ? c.batch !== batch : !(c.at === claim.at && c.chatId === claim.chatId))),
+  };
   const retries = { ...(b.retries || {}) };
   delete retries[batch];
   if (!ok) {
