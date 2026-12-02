@@ -365,6 +365,54 @@ describe('local server store', () => {
     expect(localUpdatePrompt.value).toBeNull();
   });
 
+  /** A ready pinned binary whose process still runs an older version; the start can be made to fail. */
+  function readyPin(pin: string, version: string, startFails = false) {
+    let info: LocalServerInfo = { supported: true, running: true, binary: 'ready', pinVersion: pin, version };
+    const calls: string[] = [];
+    const state = { startFails };
+    const native: any = {
+      async localServerInfo() {
+        calls.push('info');
+        return info;
+      },
+      async stopLocalServer() {
+        calls.push('stop');
+        info = { ...info, running: false };
+        return info;
+      },
+      async startLocalServer() {
+        calls.push('start');
+        if (state.startFails) throw new Error('Не запустился');
+        info = { ...info, running: true, version: pin };
+        return info;
+      },
+      onLocalServerState: () => () => {},
+    };
+    return { native, calls, state };
+  }
+
+  it('installLocalUpdate finishes a restart whose start failed on the next attempt', async () => {
+    const f = readyPin('MatriX.146', 'MatriX.145.1', true);
+    setLocalServerDeps({ native: f.native });
+    await expect(installLocalUpdate()).rejects.toThrow('Не запустился');
+    expect(localServer.value.running).toBe(false);
+    f.state.startFails = false;
+    f.calls.length = 0;
+    await installLocalUpdate();
+    expect(f.calls).toEqual(['info', 'start', 'info']);
+    expect(localServer.value).toMatchObject({ running: true, version: 'MatriX.146' });
+  });
+
+  it('installLocalUpdate does not boot a server the user stopped after a failed restart', async () => {
+    const f = readyPin('MatriX.146', 'MatriX.145.1', true);
+    setLocalServerDeps({ native: f.native });
+    await expect(installLocalUpdate()).rejects.toThrow('Не запустился');
+    await stopLocal();
+    f.calls.length = 0;
+    await installLocalUpdate();
+    expect(f.calls).toEqual(['info', 'info']);
+  });
+
   it('installLocalUpdate starts after download when autostart is on and the server was stopped', async () => {
     setAutostart(true);
     const f = withBinary('outdated', false);

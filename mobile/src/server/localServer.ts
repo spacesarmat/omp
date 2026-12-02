@@ -50,6 +50,9 @@ export const localServer = signal<LocalServerInfo>({ supported: false, running: 
 /** Outdated pinned TorrServer: sheet on the phone (same role as `updatePrompt` for OMP). */
 export const localUpdatePrompt = signal<LocalServerInfo | null>(null);
 
+/** The pin of a restart that did not finish (the start failed, or was never reached); the next install retries it. */
+let restartPending = '';
+
 const KEY = 'tsp.localServer';
 const SKIP_PIN_KEY = 'tsp.localServer.skipPin';
 
@@ -70,11 +73,12 @@ const initial = readAutostart();
 autostartKnown = initial !== null;
 export const localAutostart = signal<boolean>(initial === true);
 
-/** Re-reads the persisted setting (tests). */
+/** Re-reads the persisted setting and drops in-memory install state (a new app session, tests). */
 export function reloadLocalServerSettings(): void {
   const v = readAutostart();
   autostartKnown = v !== null;
   localAutostart.value = v === true;
+  restartPending = '';
 }
 
 export function setAutostart(on: boolean): void {
@@ -105,6 +109,7 @@ export async function startLocal(): Promise<void> {
 }
 
 export async function stopLocal(): Promise<void> {
+  restartPending = '';
   try {
     await deps.native.stopLocalServer();
   } catch (e) {
@@ -290,18 +295,35 @@ export function skipLocalPin(pin: string): void {
 }
 
 /**
+ * Restarts the embedded server so it runs the binary that is on disk. The pin is remembered until the start
+ * succeeds: an already stopped server must not be booted by the autostart paths, but it is finished off by
+ * installLocalUpdate, which is the restart the user asked for.
+ */
+async function restartPinned(pin: string, running: boolean): Promise<void> {
+  restartPending = pin;
+  try {
+    if (running) await deps.native.stopLocalServer();
+    await deps.native.startLocalServer();
+  } catch (e) {
+    await refreshLocalServer();
+    throw e;
+  }
+  restartPending = '';
+}
+
+/**
  * Download the pinned TorrServer and restart it when it was running (or autostart is on).
  * Does not switch the active OMP server - unlike full setupLocal.
  */
 export async function installLocalUpdate(onProgress: (p: LocalDownloadProgress) => void = () => {}): Promise<void> {
   const info = await deps.native.localServerInfo();
   if (!info.supported) throw new Error(t('localServer.unsupported'));
+  const pin = info.pinVersion || TORRSERVER_VERSION;
   if (info.binary === 'ready') {
-    // The pinned binary is already on disk: a server still running an older version only needs a restart.
+    // The pinned binary is on disk: a server still running an older version (or a restart left unfinished) needs a start.
     localUpdatePrompt.value = null;
-    if (info.running && isOlder(info.version || null, info.pinVersion || TORRSERVER_VERSION, true)) {
-      await deps.native.stopLocalServer();
-      await deps.native.startLocalServer();
+    if ((info.running && isOlder(info.version || null, pin, true)) || (!info.running && restartPending === pin)) {
+      await restartPinned(pin, info.running);
     }
     await refreshLocalServer();
     return;
@@ -320,8 +342,7 @@ export async function installLocalUpdate(onProgress: (p: LocalDownloadProgress) 
   }
   log('info', 'server', t('localServer.logDownloaded'));
   if (wasRunning) {
-    await deps.native.stopLocalServer();
-    await deps.native.startLocalServer();
+    await restartPinned(pin, true);
   } else if (localAutostart.value && !remoteServerActive()) {
     await deps.native.startLocalServer();
   }
