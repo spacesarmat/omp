@@ -35,35 +35,69 @@ let nameLang = '';
 // The names live on the device as well (tsp.epNames), for the language they were read in: after a restart the
 // series rows show «Пирамида» at once instead of the episode code until TMDB answers again.
 const NAMES_KEY = 'tsp.epNames';
-/** How many episode titles are kept; the oldest are dropped first. */
+/** How many episode titles are kept per language; the oldest are dropped first. */
 export const EP_MAX = 400;
 let saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
+/** key -> what the next flush writes: a name under a language, '' = drop this torrent from every language. */
+let pending: { [key: string]: { l: string; name: string } } = {};
+
+type Buckets = { [language: string]: { [key: string]: string } };
+
+function readBuckets(): Buckets {
+  const raw = loadJson<unknown>(NAMES_KEY, {}, isObject);
+  const out: Buckets = {};
+  if (!isObject(raw)) return out;
+  Object.keys(raw).forEach((l) => {
+    const m = raw[l];
+    if (l.length > 8 || !isObject(m)) return;
+    const clean: { [key: string]: string } = {};
+    Object.keys(m).forEach((k) => {
+      const v = m[k];
+      if (typeof v === 'string' && v && Object.keys(clean).length < EP_MAX) clean[k] = v.slice(0, 200);
+    });
+    if (Object.keys(clean).length) out[l] = clean;
+  });
+  return out;
+}
 
 function loadNames(): void {
-  const raw = loadJson<unknown>(NAMES_KEY, null, isObject);
-  if (!isObject(raw) || raw.l !== nameLang || !isObject(raw.m)) return;
-  const m = raw.m;
+  const m = readBuckets()[nameLang] || {};
   Object.keys(m).forEach((k) => {
-    const v = m[k];
-    if (typeof v === 'string' && v && episodeNames.size < EP_MAX) episodeNames.set(k, v.slice(0, 200));
+    if (episodeNames.size < EP_MAX) episodeNames.set(k, m[k]);
   });
 }
 
-function writeNames(): void {
-  const m: { [k: string]: string } = {};
-  episodeNames.forEach((v, k) => {
-    m[k] = v;
+function flushNames(): void {
+  saveTimer = 0;
+  const buckets = readBuckets();
+  Object.keys(pending).forEach((key) => {
+    const w = pending[key];
+    if (!w.name) {
+      // a corrected show is wrong in every language: the torrent's titles leave all of them
+      const hash = key.split(':')[0];
+      Object.keys(buckets).forEach((l) => {
+        Object.keys(buckets[l]).forEach((k) => {
+          if (k.split(':')[0] === hash) delete buckets[l][k];
+        });
+      });
+      return;
+    }
+    const m = buckets[w.l] || {};
+    m[key] = w.name;
+    buckets[w.l] = m;
   });
-  saveJson(NAMES_KEY, { l: nameLang, m: m });
+  pending = {};
+  Object.keys(buckets).forEach((l) => {
+    const keys = Object.keys(buckets[l]);
+    if (keys.length > EP_MAX) keys.slice(0, keys.length - EP_MAX).forEach((k) => delete buckets[l][k]);
+  });
+  saveJson(NAMES_KEY, buckets);
 }
 
 /** One write per burst of loads: a season screen fills dozens of names at once. */
 function scheduleSave(): void {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = 0;
-    writeNames();
-  }, 1000);
+  saveTimer = setTimeout(flushNames, 1000);
 }
 
 function trimNames(): void {
@@ -86,6 +120,23 @@ function episodeNameKey(hash: string, season: number, episode: number): string {
   return hash.toLowerCase() + ':' + season + ':' + episode;
 }
 
+/**
+ * The saved names of one season of this torrent, for the first paint: without them a season screen shows bare
+ * codes until TMDB answers again, and the saved titles would only be used by rows that read the cache directly.
+ * A seeded row has no air date, so an announced-episode list never invents one from it.
+ */
+export function savedSeasonNames(hash: string, season: number): { [ep: number]: Episode } {
+  namesFresh();
+  const out: { [ep: number]: Episode } = {};
+  const prefix = (hash || '').toLowerCase() + ':' + season + ':';
+  episodeNames.forEach((name, key) => {
+    if (key.indexOf(prefix) !== 0) return;
+    const n = +key.slice(prefix.length);
+    if (n > 0) out[n] = { n: n, title: name, airDate: '', runtime: 0, overview: '' };
+  });
+  return out;
+}
+
 /** A TMDB episode title already loaded for this file, in the current language. */
 export function cachedEpisodeName(hash: string, season: number | null, episode: number | null): string {
   namesFresh();
@@ -94,28 +145,42 @@ export function cachedEpisodeName(hash: string, season: number | null, episode: 
 }
 
 /** Remember a real episode title so playback can send it without waiting on TMDB again. An empty name drops the old one. */
-export function rememberEpisodeName(hash: string, season: number, episode: number, name: string): void {
+/** Remember a real episode title so playback and the lists can show it without waiting on TMDB again. An empty
+ * name drops the old one. `at` is the language the answer came in: a season request that finishes after the
+ * person switched the language must not file a foreign title under the new one. */
+export function rememberEpisodeName(hash: string, season: number, episode: number, name: string, at?: string): void {
   if (!hash) return;
   namesFresh();
   const key = episodeNameKey(hash, season, episode);
   const real = realEpisodeName(name);
-  if (real) episodeNames.set(key, real);
-  else episodeNames.delete(key);
-  trimNames();
+  const language = at || nameLang;
+  if (real) {
+    if (language === nameLang) episodeNames.set(key, real);
+    trimNames();
+    pending[key] = { l: language, name: real };
+  } else {
+    if (language === nameLang) episodeNames.delete(key);
+    pending[key] = { l: language, name: '' };
+  }
   scheduleSave();
 }
 
-/** Drop saved titles for these torrents. A corrected show must not keep the previous show's names. */
+/** Drop saved titles for these torrents. A corrected show must not keep the previous show's names, in any language. */
 export function forgetEpisodeNames(hashes: string[]): void {
   namesFresh();
   const drop = new Set(hashes.map((h) => h.toLowerCase()));
   let gone = false;
-  Array.from(episodeNames.keys()).forEach((key) => {
+  const mark = (key: string) => {
     if (drop.has(key.split(':')[0])) {
       episodeNames.delete(key);
+      pending[key] = { l: nameLang, name: '' };
       gone = true;
     }
-  });
+  };
+  Array.from(episodeNames.keys()).forEach(mark);
+  // a title stored in another language is not in the live map, so storage is walked as well
+  const buckets = readBuckets();
+  Object.keys(buckets).forEach((l) => Object.keys(buckets[l]).forEach(mark));
   if (gone) scheduleSave();
 }
 
@@ -123,6 +188,7 @@ export function forgetEpisodeNames(hashes: string[]): void {
 export function resetEpisodeNames(): void {
   shows.clear();
   episodeNames.clear();
+  pending = {};
   nameLang = '';
   if (saveTimer) {
     clearTimeout(saveTimer);

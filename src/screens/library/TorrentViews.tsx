@@ -14,7 +14,9 @@ import { SeriesTile, useSeriesPill, SeriesPill } from './SeriesTile';
 import { tvGlyphs } from '../../ui/tvText';
 import { seriesName } from '../../lib/cleanNames';
 import { requestSeriesMatch, cachedSeriesMatch, seriesMatchVersion } from '../../lib/seriesMatch';
-import { movieName } from '../../lib/movieNames';
+import { movieNameFor } from '../../lib/movieNames';
+import { filmReleases } from '../../../mobile/src/lib/filmGroups';
+import { torrents } from '../../store/library';
 import { focusedRow, keepBand, keepRows, keepsImage, rowOf } from '../../lib/gridWindow';
 import { prefetchImages } from '../../lib/imageCache';
 import { posterUrlFor } from '../../catalog/tmdb';
@@ -71,8 +73,8 @@ function useLoneName(t: Torrent): string {
   void seriesMatchVersion.value; // re-render when a lookup ends
   const card = g ? cachedSeriesMatch(g.key) : null;
   if (card && card.title) return card.title;
-  // a film matched on its screen keeps the TMDB name here too, not the release file
-  return movieName(t.hash) || libraryTitle(t).title;
+  // a film matched on its screen keeps the TMDB name here too, not the release file (any release of it)
+  return movieNameFor([t.hash].concat(filmReleases(torrents.peek(), t).map((x) => x.hash))) || libraryTitle(t).title;
 }
 
 function badgesOf(t: Torrent, max: number): string[] {

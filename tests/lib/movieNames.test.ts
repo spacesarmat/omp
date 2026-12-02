@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { movieName, movieId, rememberMovie, resetMovieNames, MOVIE_MAX } from '../../src/lib/movieNames';
+import { movieName, movieNameFor, movieId, rememberMovie, resetMovieNames, MOVIE_MAX } from '../../src/lib/movieNames';
 import { lang } from '../../src/i18n';
 
 const KEY = 'tsp.movieTmdb';
@@ -32,6 +32,12 @@ describe('movieNames: the saved TMDB title of a film', () => {
     rememberMovie('a1', { id: 1, title: '', year: 2000 });
     expect(movieName('a1')).toBe('');
   });
+  it('names a film from any release of it', () => {
+    rememberMovie('a1', { id: 5, title: 'Сигнал', year: 2026 }, 1000);
+    expect(movieNameFor(['zz', 'b1', 'a1'])).toBe('Сигнал');
+    expect(movieNameFor(['zz', 'b1'])).toBe('');
+    expect(movieNameFor([])).toBe('');
+  });
   it('does not lend another language title to this one', () => {
     rememberMovie('a1', { id: 5, title: 'Сигнал', year: 2026 }, 1000);
     lang.value = 'en';
@@ -52,11 +58,12 @@ describe('movieNames: the saved TMDB title of a film', () => {
     localStorage.setItem(
       KEY,
       JSON.stringify({
-        a1: { id: 3, title: '', l: 'ru' },
-        b1: { id: 0, title: 'x', l: 'ru' },
+        a1: { id: 3, t: { ru: '' } },
+        b1: { id: 0, t: { ru: 'x' } },
         c1: 'no',
-        d1: { id: 4, title: 'Д', l: 'ru' },
-        e1: { id: 5, title: 'Е', l: 'en' },
+        d1: { id: 4, t: { ru: 'Д' } },
+        e1: { id: 5, t: { en: 'Е' } },
+        f1: { id: 6, t: 'no' },
       }),
     );
     resetMovieNames();

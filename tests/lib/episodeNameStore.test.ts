@@ -29,8 +29,8 @@ describe('saved episode names', () => {
     expect(localStorage.getItem(KEY)).toBeNull();
     vi.advanceTimersByTime(1100);
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-    expect(raw.l).toBe('ru');
-    expect(Object.keys(raw.m).length).toBe(8);
+    expect(Object.keys(raw)).toEqual(['ru']);
+    expect(Object.keys(raw.ru).length).toBe(8);
   });
   it('keeps names of the language they came from', () => {
     rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
@@ -55,9 +55,44 @@ describe('saved episode names', () => {
     for (let i = 0; i < EP_MAX + 20; i++) rememberEpisodeName('h' + i, 1, i + 1, 'Название ' + i);
     vi.advanceTimersByTime(1100);
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-    expect(Object.keys(raw.m).length).toBe(EP_MAX);
+    expect(Object.keys(raw.ru).length).toBe(EP_MAX);
     expect(cachedEpisodeName('h0', 1, 1)).toBe('');
     expect(cachedEpisodeName('h20', 1, 21)).toBe('Название 20');
+  });
+  it('keeps the languages apart in storage', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    vi.advanceTimersByTime(1100);
+    applyLanguageSetting('en');
+    rememberEpisodeName('h', 4, 1, 'What Does Not Kill You');
+    vi.advanceTimersByTime(1100);
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(raw.ru['h:4:1']).toBe('Что тебя не убивает');
+    expect(raw.en['h:4:1']).toBe('What Does Not Kill You');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('What Does Not Kill You');
+    applyLanguageSetting('ru');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('Что тебя не убивает');
+  });
+  it('forgets a corrected show in every language', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    vi.advanceTimersByTime(1100);
+    applyLanguageSetting('en');
+    rememberEpisodeName('h', 4, 1, 'What Does Not Kill You');
+    applyLanguageSetting('ru');
+    forgetEpisodeNames(['h']);
+    vi.advanceTimersByTime(1100);
+    applyLanguageSetting('en');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+    applyLanguageSetting('ru');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+  });
+  it('files a late answer under the language it was asked in', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает', 'ru');
+    applyLanguageSetting('en');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+    vi.advanceTimersByTime(1100);
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(raw.ru['h:4:1']).toBe('Что тебя не убивает');
+    expect(raw.en === undefined || raw.en['h:4:1'] === undefined).toBe(true);
   });
   it('ignores a stored snapshot of another shape', () => {
     localStorage.setItem(KEY, JSON.stringify({ l: 'ru', m: 'no' }));

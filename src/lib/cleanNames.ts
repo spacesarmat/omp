@@ -7,7 +7,7 @@ import { baseName, parseEpisode, playableFiles, stripExt, type EpisodeInfo, type
 import { libraryTitle } from './libraryView';
 import { groupLibrary, singleGroup, type SeriesGroup } from './seriesGroups';
 import { cachedSeriesMatch } from './seriesMatch';
-import { movieName } from './movieNames';
+import { movieNameFor } from './movieNames';
 import { realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from './episodeNames';
 import { torrentFiles } from './torrentName';
 import { parseEpisodeRange } from '../monitor/episodes';
@@ -35,12 +35,13 @@ export function seriesName(g: SeriesGroup): string {
 }
 
 /** The name of a torrent: the matched TMDB show's (as the series screen and the phone show it), else the short title. */
-export function torrentName(tor: Torrent, list: Torrent[]): string {
+export function torrentName(tor: Torrent, list: Torrent[], siblings?: string[]): string {
   const g = seriesGroupOf(tor, list);
   const card = g ? cachedSeriesMatch(g.key) : null;
   if (card && card.title) return card.title;
-  // a film the person has opened once is named by TMDB, not by its release file (movieNames.ts)
-  const film = movieName(tor.hash);
+  // a film the person has opened once is named by TMDB, not by its release file: any release of the
+  // same film holds the match, a newer one only leads the card
+  const film = movieNameFor([tor.hash].concat(siblings || []));
   if (film) return film;
   return libraryTitle(tor).title;
 }
