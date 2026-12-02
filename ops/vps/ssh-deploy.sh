@@ -116,16 +116,17 @@ main() {
   fi
   remote="set -euo pipefail"
   remote+="; chmod 700 ${qdir}/deploy.sh"
-  remote+="; token=\$(cat ${qdir}/token)"
-  remote+="; rm -f ${qdir}/token"
-  remote+="; export GITHUB_TOKEN=\"\$token\""
-  remote+="; unset token"
   remote+="; set +e"
-  # deploy.sh must run as root: /opt/omp-vps/.env is root:root 0600 and it rsyncs to /opt, reloads
-  # caddy, and runs docker. sudo strips env, so pass the download token explicitly. If the login user is
-  # already root this is a no-op; otherwise it needs NOPASSWD sudo (else -n fails fast, not hangs).
-  remote+="; sudo -n env \"GITHUB_TOKEN=\$GITHUB_TOKEN\" bash ${qdir}/deploy.sh${dry} ${qref}"
+  # deploy.sh must run as root: /opt/omp-vps/.env is root-only and it writes /opt, reloads caddy, runs
+  # docker. Run directly when the login is already root (no sudo dependency); otherwise sudo -n. The
+  # download token is read from the 0700 file INSIDE the privileged shell so its value never appears in
+  # process arguments (no leak via /proc/<pid>/cmdline).
+  remote+="; if [ \"\$(id -u)\" = 0 ]; then"
+  remote+=" GITHUB_TOKEN=\"\$(cat ${qdir}/token)\" bash ${qdir}/deploy.sh${dry} ${qref}"
+  remote+="; else sudo -n bash -c 'GITHUB_TOKEN=\"\$(cat ${qdir}/token)\"; export GITHUB_TOKEN; bash ${qdir}/deploy.sh${dry} ${qref}'"
+  remote+="; fi"
   remote+="; status=\$?"
+  remote+="; rm -f ${qdir}/token"
   remote+="; rm -rf ${qdir}"
   remote+="; exit \$status"
   # shellcheck disable=SC2029 # remote is a script assembled locally; the token is not in it
