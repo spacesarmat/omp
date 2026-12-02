@@ -148,6 +148,30 @@ describe('planNotifies', () => {
     expect(second.subsFindings.acc.claims).toEqual([]);
     expect(second.subsFindings.acc.rows.map((r: { hash: string }) => r.hash)).toEqual([H2]);
   });
+  it('a live subscription named like an Object.prototype key is still planned', () => {
+    // the first report creates b.off; a plain object would make b.off["constructor"] return the
+    // inherited Object function and silence this subscription forever
+    let s = recordFindings({ accounts: [account()] }, 'acc', parseReport(report({ subscriptionId: 'constructor', items: [{ infohash: H, title: 'Хитрая' }] })), now);
+    s = recordFindings(s, 'acc', parseReport(report({ subscriptionId: 'toString', items: [{ infohash: H2, title: 'Тоже хитрая' }] })), now + 1);
+    const plan = planNotifies(s, now + 2, () => true);
+    expect(plan.map((p) => p.subId).sort()).toEqual(['constructor', 'toString']);
+  });
+  it('a letter in flight during a cancellation never returns after the switch comes back on', () => {
+    const rows = [{ subId: 's1', hash: H, title: 'Первая', at: now, seen: now }];
+    const c = claimNotices(state({ rows, lastSent: 0 }), now, () => true);
+    const claim = c.list[0];
+    // the person switches s1 off while that letter is being sent
+    const cancelled = recordFindings(c.state, 'acc', { ok: true, notify: false, subIds: ['s1'], rows: [] }, now + 1);
+    // ...and switches it back on
+    const again = recordFindings(cancelled, 'acc', parseReport(report({ items: [{ infohash: H2, title: 'Новая' }] })), now + 2);
+    // the old letter now fails: its rows are older than the cancel mark and must not come back
+    const after = finishNotice(again, claim, false, now + 3);
+    expect(after.subsFindings.acc.rows.map((r: { hash: string }) => r.hash)).toEqual([H2]);
+    // and after the send pause a find reported post-cancel is planned normally
+    const later = planNotifies(after, now + SEND_MIN_MS + 10, () => true);
+    expect(later.length).toBe(1);
+    expect(later[0].rows.map((r: { hash: string }) => r.hash)).toEqual([H2]);
+  });
   it('needs a linked Telegram and rows', () => {
     const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];
     expect(planNotifies(state({ rows, lastSent: 0 }), now, () => true).length).toBe(1);
