@@ -32,7 +32,7 @@ VER="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | 
 echo "installing actions-runner v$VER ($PLAT) into $DIR as '$NAME' [$LABEL]"
 
 mkdir -p "$DIR"
-if [ ! -f "$DIR/run" ]; then
+if [ ! -f "$DIR/run.sh" ]; then
   curl -fsSL -o "$DIR/runner.tar.gz" "https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${PLAT}-${VER}.tar.gz"
   tar -xzf "$DIR/runner.tar.gz" -C "$DIR"
   rm -f "$DIR/runner.tar.gz"
@@ -40,11 +40,18 @@ fi
 cd "$DIR"
 
 # --replace removes any prior registration under this name; --unattended for non-interactive.
-./config.sh --url "https://github.com/${REPO}" --token "$TOKEN" --name "$NAME" --labels "$LABEL" --work "_work" --replace --unattended
+# If the runner is already registered (.runner present, e.g. a previous run failed at the service
+# step), skip re-configuring (config.sh refuses an already-configured runner) and just (re)install the service.
+if [ -f "$DIR/.runner" ]; then
+  echo "runner already registered in $DIR; skipping config — re-running the service step"
+else
+  ./config.sh --url "https://github.com/${REPO}" --token "$TOKEN" --name "$NAME" --labels "$LABEL" --work "_work" --replace --unattended
+fi
 
 # Install/start as a systemd service so it survives reboots. Needs sudo; runs under the invoking user.
 if command -v systemctl >/dev/null; then
-  sudo ./svc.sh install "$(id -un)"
+  # If svc install fails after registration, registration is preserved; fix the cause and re-run.
+  sudo ./svc.sh install "$(id -un)" || { echo "svc install failed; registration kept — fix and re-run this script"; exit 1; }
   sudo ./svc.sh start
   echo "runner service installed and started (systemd). Status: cd $DIR && sudo ./svc.sh status"
 else

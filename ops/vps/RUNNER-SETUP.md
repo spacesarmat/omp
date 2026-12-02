@@ -23,6 +23,10 @@ targets a **self-hosted runner on the LAN** (`runs-on: [self-hosted, omp-nuc]`).
 5. Confirm the existing repo secrets are set (unchanged): `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`.
    If the runner runs on the VPS itself, `VPS_HOST` can be `localhost`/`127.0.0.1` (the workflow still
    SSHes to it) — or keep the LAN IP; both work.
+   **If you change `VPS_HOST`, also pin that exact name in `VPS_KNOWN_HOSTS`.** `ssh-deploy.sh` uses that
+   secret as `UserKnownHostsFile` with `StrictHostKeyChecking=yes`, so a key stored only for the old address
+   will block the new one. Add a line for the chosen host (`ssh-keyscan -t <type> <host>` → paste the result
+   into the secret). Do **not** relax host-key checking to work around this.
 
 ## Use it
 
@@ -47,5 +51,8 @@ gh run list --workflow vps-deploy.yml --limit 3
 
 ## If you cannot keep a runner online
 Alternative (no runner): expose the deploy target on a **public/VPN** address with a pinned host key and
-set `VPS_HOST` to it, then the `ubuntu-latest` job can reach it. That widens the attack surface (open SSH),
-so the LAN self-hosted runner is the recommended path.
+set `VPS_HOST` to it, then a **GitHub-hosted** job can reach it. This requires **also changing `runs-on`
+back to `ubuntu-latest`** in `.github/workflows/vps-deploy.yml` — changing only `VPS_HOST` leaves the job
+waiting for the `omp-nuc` runner forever. For the VPN variant, the GitHub-hosted runner must be on the VPN
+before it SSHes (the default runner is not). That widens the attack surface (open SSH), so the LAN
+self-hosted runner is the recommended path.
