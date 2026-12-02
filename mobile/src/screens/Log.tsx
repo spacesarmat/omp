@@ -19,6 +19,8 @@ import {
   logEntries,
   logTime,
   logVersion,
+  lastSeen,
+  repeatSuffix,
   type LogEntry,
   type LogInfo,
 } from '../../../src/lib/log';
@@ -152,9 +154,9 @@ export function Log() {
           {rows.map((e, i) => (
             <div class={'m-log-row ' + e.l} key={e.t + ':' + i}>
               <div class="m-log-meta">
-                <span class="m-log-level">{levelLabel(e.l)}</span> {logTime(e.t)} · {areaLabel(e.a)}
+                <span class="m-log-level">{levelLabel(e.l)}</span> {logTime(lastSeen(e))} · {areaLabel(e.a)}
               </div>
-              <div class="m-log-text">{e.x}</div>
+              <div class="m-log-text">{e.x}{repeatSuffix(e)}</div>
             </div>
           ))}
         </div>

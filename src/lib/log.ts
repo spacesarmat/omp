@@ -69,13 +69,17 @@ function hostKind(host: string): string {
 }
 
 /** A per-install secret, so a short host tag cannot be turned back into an address. */
+let salt = '';
+
 function tagSalt(): string {
-  let s = loadJson<string>(SALT_KEY, '', (v) => typeof v === 'string' && /^[0-9a-z]{8,32}$/.test(v));
-  if (!s) {
-    s = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).toLowerCase();
-    saveJson(SALT_KEY, s);
+  // kept in memory once chosen: when storage is full or blocked, saveJson swallows the failure, and
+  // regenerating the salt per call would give one server a new tag per line and undo the folding
+  if (!salt) {
+    const stored = loadJson<string>(SALT_KEY, '', (v) => typeof v === 'string' && /^[0-9a-z]{8,32}$/.test(v));
+    salt = stored || (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).toLowerCase();
+    if (!stored) saveJson(SALT_KEY, salt);
   }
-  return s;
+  return salt;
 }
 
 /** Four hex characters: two servers get two tags, and neither tag names its server. */
@@ -202,12 +206,13 @@ function sameEntry(p: LogEntry, e: LogEntry): boolean {
  * become its own line.
  */
 function foldInto(list: LogEntry[], e: LogEntry, look: number, windowMs: number): boolean {
+  const end = e.u && e.u > e.t ? e.u : e.t;
   for (let i = list.length - 1; i >= 0 && i >= list.length - look; i--) {
     const p = list[i];
     if (!sameEntry(p, e)) continue;
-    if (e.t - (p.u || p.t) > windowMs) return false;
+    if (end - (p.u || p.t) > windowMs) return false;
     p.n = Math.min(LOG_N_MAX, (p.n || 1) + (e.n || 1));
-    if (!p.u || e.t > p.u) p.u = e.t;
+    if (end > (p.u || p.t)) p.u = end;
     if (e.t < p.t) p.t = e.t;
     return true;
   }
@@ -235,9 +240,10 @@ export function mergeEntries(a: LogEntry[], b: LogEntry[]): LogEntry[] {
     const k = e.t + '|' + e.l + '|' + e.a + '|' + e.x;
     const seenAt = at[k];
     if (seenAt !== undefined) {
-      // the other page logged the same event in the same millisecond: one line, counted twice
+      // the same key (time, level, area, text) is one and the same event that both pages already hold -
+      // flushLog and reloadLog run over it again and again, so counts must not add up here
       const p = all[seenAt].e;
-      p.n = Math.min(LOG_N_MAX, (p.n || 1) + (e.n || 1));
+      p.n = Math.max(p.n || 1, e.n || 1);
       const last = e.u || e.t;
       if (!p.u || last > p.u) p.u = last;
       return;
@@ -377,8 +383,13 @@ function infoLines(info: LogInfo): string[] {
 }
 
 /** How many times this line happened, when it is more than once. */
-function repeatSuffix(e: LogEntry): string {
+export function repeatSuffix(e: LogEntry): string {
   return e.n && e.n > 1 ? ' (x' + e.n + ')' : '';
+}
+
+/** When the event last happened: its own time, or the end of the folded run. */
+export function lastSeen(e: LogEntry): number {
+  return e.u && e.u > e.t ? e.u : e.t;
 }
 
 function entryLine(e: LogEntry): string {
@@ -420,7 +431,15 @@ export const logNotCopiedNote = () => t('log.notCopied');
 /** New-issue URL: title, body with the device and the last error lines when they fit (else a note). */
 export function githubIssueUrl(info: LogInfo, copied = true, list?: LogEntry[]): string {
   const src = list || entries;
-  const errors = src.filter((e) => e.l === 'error').slice(-ISSUE_LINES);
+  // "the last errors" by when they last happened: a failure that keeps repeating holds its first row's
+  // place in the ring, and by position alone it would drop out of the report while still going on
+  const errs: { e: LogEntry; i: number }[] = [];
+  for (let i = 0; i < src.length; i++) {
+    if (src[i].l === 'error') errs.push({ e: src[i], i });
+  }
+  errs.sort((a, b) => lastSeen(a.e) - lastSeen(b.e) || a.i - b.i);
+  // oldest-first by last occurrence: the trimming loop below drops from the front, keeping the freshest
+  const errors = errs.slice(errs.length > ISSUE_LINES ? errs.length - ISSUE_LINES : 0).map((p) => p.e);
   const head = infoLines(info).map((l) => '- ' + l).join('\n') + '\n\n**' + t('log.issueWhat') + '**\n' + t('log.issueDescribe') + '\n';
   const prefix = ISSUE_URL + '?title=' + encodeURIComponent(t('log.issueTitle', { version: info.version })) + '&body=';
   for (let n = errors.length; n >= 0; n--) {

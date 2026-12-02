@@ -43,6 +43,15 @@ describe('TV Settings: brief log', () => {
     expect(lines[19]).toContain('сбой 5');
     expect(logEntries().length).toBe(25);
   });
+  it('shows a folded repeat with its counter', () => {
+    clearLog();
+    log('error', 'search', 'источник молчит');
+    log('error', 'search', 'источник молчит');
+    const host = mount();
+    const lines = Array.from(host.querySelectorAll('.log-line')).map((n) => n.textContent!);
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toMatch(/^ОШИБКА \d\d:\d\d:\d\d · поиск: источник молчит \(x2\)$/);
+  });
   it('has a clear button', () => {
     log('error', 'app', 'x');
     const host = mount();

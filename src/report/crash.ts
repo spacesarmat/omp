@@ -14,6 +14,8 @@ const MAX_RECENT = 10;
 const HOUR = 60 * 60 * 1000;
 /** Largest picture we even try to attach; the server keeps 120000 characters, the form must stay smaller. */
 const CRASH_SHOT_LIMIT = 60000;
+/** Character ceiling of the log block itself; the newest lines are the ones kept. */
+const CRASH_LOG_MAX = 60000;
 /** Estimated form-encoded ceiling for /v1/crash; billing reads the body with a 256 KiB cap. */
 const CRASH_BODY_LIMIT = 240000;
 
@@ -105,11 +107,16 @@ function tail(text: string, take: number): string {
 export function buildCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }): CrashReport {
   const message = scrub(part.message || '').slice(0, 500);
   const stack = scrubStack(part.stack || '');
-  const logs = logEntries()
+  // the newest lines are the point of a crash report, so the cap keeps the tail of the block, not its head
+  const logLines = logEntries()
     .slice(-500)
-    .map(reportLine)
-    .join('\n')
-    .slice(0, 60000);
+    .map(reportLine);
+  let logs = '';
+  for (let i = logLines.length - 1; i >= 0; i--) {
+    const next = logs ? logLines[i] + '\n' + logs : logLines[i];
+    if (next.length > CRASH_LOG_MAX) break;
+    logs = next;
+  }
   let screenshot = part.screenshot && part.screenshot.length <= CRASH_SHOT_LIMIT ? part.screenshot : '';
   let keptLogs = logs;
   const cost = (shot: string, logText: string) =>

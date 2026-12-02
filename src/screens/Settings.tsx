@@ -24,7 +24,7 @@ import { extendDevMode } from '../platform/devmode';
 import { HB_REPO_URL, updateTitle } from '../lib/updateInfo';
 import { platformKind } from '../platform/env';
 import { STORE_BUILD } from '../storeMode';
-import { logEntries, clearLog, logVersion, logTime, levelLabel, areaLabel } from '../lib/log';
+import { logEntries, clearLog, logVersion, logTime, levelLabel, areaLabel, lastSeen, repeatSuffix } from '../lib/log';
 import { clearCrashReports } from '../report/crash';
 import { cacheOptions, preloadOptions, readaheadOptions, connsOptions, rateOptions, disconnectOptions, withCurrent } from '../lib/serverSettingsOptions';
 import { t, LANGS, type LanguageSetting } from '../i18n';
@@ -135,7 +135,7 @@ function LogBrief() {
       ) : (
         list.map((e, i) => (
           <div class={'log-line log-' + e.l} key={e.t + ':' + i}>
-            <span class="log-level">{levelLabel(e.l)}</span> {logTime(e.t)} · {areaLabel(e.a)}: {e.x}
+            <span class="log-level">{levelLabel(e.l)}</span> {logTime(lastSeen(e))} · {areaLabel(e.a)}: {e.x}{repeatSuffix(e)}
           </div>
         ))
       )}

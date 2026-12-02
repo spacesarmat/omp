@@ -2,21 +2,23 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 
-const h = vi.hoisted(() => ({ handled: false, reason: '' }));
+const h = vi.hoisted(() => ({ caught: false }));
 
+// a real rejected Promise (as connectTv returns); the proxy only records that the caller attached a
+// rejection handler, and keeps the original methods bound to the promise itself
 vi.mock('../src/tv/tvClient', async (orig) => ({
   ...((await orig<object>()) as object),
-  connectTv: () => ({
-    catch: (fn: (e: unknown) => void) => {
-      h.handled = true;
-      try {
-        fn(new Error('Телевизор не отвечает'));
-      } catch (e) {
-        h.reason = 'thrower';
-      }
-      return undefined;
-    },
-  }),
+  connectTv: () => {
+    const p = Promise.reject(new Error('Телевизор не отвечает'));
+    return new Proxy(p, {
+      get: (target, prop) => {
+        if (prop === 'catch') h.caught = true;
+        const v = Reflect.get(target, prop, target);
+        // native promise methods need the real promise as their receiver, not the proxy
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+  },
 }));
 
 import { FoundTvs } from '../src/ui/FoundTvs';
@@ -43,12 +45,11 @@ afterEach(() => {
   for (const tv of tvs.value.slice()) forgetTv(tv.ip);
   localStorage.clear();
   reloadTvs();
-  h.handled = false;
-  h.reason = '';
+  h.caught = false;
 });
 
 describe('tap on a discovered TV', () => {
-  it('handles a rejected connect instead of leaking it to the window hooks', async () => {
+  it('handles the rejected connect instead of leaking it to the window hooks', async () => {
     setFoundTvDiscoverer(async () => [{ ip: '192.168.1.9', name: 'LG OLED' }], async () => []);
     mount();
     await flush();
@@ -57,9 +58,9 @@ describe('tap on a discovered TV', () => {
     await act(async () => {
       button.click();
     });
-    // without a catch here the rejection reaches window.onunhandledrejection, which logs an app error
+    await flush();
+    // without that handler the rejection reaches window.onunhandledrejection, which logs an app error
     // and files a crash report for a TV that simply did not answer
-    expect(h.handled).toBe(true);
-    expect(h.reason).toBe('');
+    expect(h.caught).toBe(true);
   });
 });

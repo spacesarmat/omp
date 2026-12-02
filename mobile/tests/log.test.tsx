@@ -78,6 +78,17 @@ describe('Log screen', () => {
     expect(rows(el).length).toBe(3);
     expect(el.textContent).toContain('ОШИБКА');
   });
+  it('shows a folded repeat with its counter in the row', () => {
+    actionsFake();
+    vi.useFakeTimers();
+    log('error', 'server', 'опрос не удался');
+    vi.advanceTimersByTime(2000);
+    log('error', 'server', 'опрос не удался');
+    vi.useRealTimers();
+    const el = mount(<Log />);
+    expect(rows(el)).toEqual(['опрос не удался (x2)']);
+    expect(el.textContent).toContain('ОШИБКА');
+  });
   it('shows an empty state', () => {
     actionsFake();
     expect(mount(<Log />).textContent).toContain('Записей нет');

@@ -56,6 +56,17 @@ describe('crash report contract', () => {
     expect(new URLSearchParams(crashBody(small, true)).toString().length).toBeLessThanOrEqual(262144);
   });
 
+  it('keeps the newest log lines when the block is trimmed', async () => {
+    // the ring holds hours of failures; the point of a report is what happened last
+    const { log, clearLog } = await import('../../src/lib/log');
+    clearLog();
+    for (let i = 0; i < 500; i++) log('error', 'app', 'строка ' + i + ' ' + 'х'.repeat(150));
+    const r = buildCrash({ kind: 'window', message: 'boom', stack: 'at x (a.js:1:1)', platform: 'phone' });
+    expect(r.logs).toContain('строка 499');
+    expect(r.logs).not.toContain('строка 1 ');
+    expect(r.logs.length).toBeLessThanOrEqual(60000);
+  });
+
   it('measures text with a lone surrogate, which encodeURIComponent cannot survive', async () => {
     // Chrome 61 and WebView 66 (both still supported) predate ES2019 well-formed JSON.stringify, so a
     // half of a split emoji survives into the serialized payload, and scrub keeps it in the log text.

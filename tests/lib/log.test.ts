@@ -109,6 +109,29 @@ describe('ring buffer and storage', () => {
     );
     expect(merged.length).toBe(1);
     expect(merged[0].n).toBe(7);
+    const groups = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 60000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 3, u: base + 240000 }],
+    );
+    expect(groups.length).toBe(1);
+    expect(groups[0].n).toBe(5);
+    expect(groups[0].u).toBe(base + 240000);
+  });
+  it('does not count a saved snapshot as a new occurrence', () => {
+    vi.useFakeTimers();
+    log('warn', 'server', 'опрос не удался');
+    flushLog();
+    flushLog();
+    reloadLog();
+    flushLog();
+    reloadLog();
+    const list = logEntries();
+    expect(list.length).toBe(1);
+    expect(list[0].n || 1).toBe(1);
+    // a second page that really logged the same text at another moment still adds up
+    const both = mergeEntries(list, [{ t: Date.now() + 1000, l: 'warn', a: 'server', x: 'опрос не удался' }]);
+    expect(both.length).toBe(1);
+    expect(both[0].n || 1).toBe(2);
   });
   it('saves debounced and reloads', () => {
     vi.useFakeTimers();
@@ -189,6 +212,20 @@ describe('format and GitHub URL', () => {
     // fully percent-encoded: ASCII only, no spaces or raw newlines
     expect(/^[\x21-\x7e]+$/.test(url)).toBe(true);
   });
+  it('keeps an error that is still repeating from its old row', () => {
+    vi.useFakeTimers();
+    log('error', 'server', 'повторяется до сих пор');
+    for (let i = 0; i < 35; i++) {
+      vi.advanceTimersByTime(1000);
+      log('error', 'search', 'заполнитель ' + i);
+    }
+    vi.advanceTimersByTime(2000);
+    log('error', 'server', 'повторяется до сих пор');
+    const body = new URLSearchParams(githubIssueUrl(info).split('?')[1]).get('body')!;
+    // the repeat folded into the first row of the ring: by position it sits behind 35 newer errors
+    expect(body).toContain('повторяется до сих пор');
+    expect(body).toContain('(x2)');
+  });
   it('caps at 30 error lines and stays under the URL limit with a note', () => {
     vi.useFakeTimers();
     for (let i = 0; i < 100; i++) {
@@ -224,6 +261,21 @@ describe('target label and report line', () => {
     expect(targetLabel('http://192.168.1.9:8090/x')).not.toBe(lan);
     expect(targetLabel('нет адреса')).toBe('адрес');
     expect(targetLabel(null)).toBe('адрес');
+  });
+  it('keeps one tag per server when storage cannot save the salt', async () => {
+    // a blocked or full localStorage makes saveJson swallow the write; without a cached salt every call
+    // would invent a new tag and the repeated failures of one server would flood the log again
+    localStorage.clear();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    vi.resetModules();
+    const fresh = await import('../../src/lib/log');
+    const first = fresh.targetLabel('http://192.168.1.5:8090/a');
+    for (let i = 0; i < 20; i++) expect(fresh.targetLabel('http://192.168.1.5:8090/p' + i)).toBe(first);
+    expect(first).toMatch(/^сервер [0-9a-f]{4}$/);
+    spy.mockRestore();
+    vi.resetModules();
   });
   it('writes a report line with time, level, area and the repeat counter', () => {
     const t0 = Date.parse('2026-12-02T09:14:03');
