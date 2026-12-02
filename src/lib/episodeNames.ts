@@ -38,8 +38,8 @@ const NAMES_KEY = 'tsp.epNames';
 /** How many episode titles are kept per language; the oldest are dropped first. */
 export const EP_MAX = 400;
 let saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
-/** key -> what the next flush writes: a name under a language, '' = drop this torrent from every language. */
-let pending: { [key: string]: { l: string; name: string } } = {};
+/** language|key -> what the next flush writes; an empty name removes exactly that episode's title. */
+let pending: { [mark: string]: { l: string; key: string; name: string } } = {};
 
 type Buckets = { [language: string]: { [key: string]: string } };
 
@@ -70,21 +70,13 @@ function loadNames(): void {
 function flushNames(): void {
   saveTimer = 0;
   const buckets = readBuckets();
-  Object.keys(pending).forEach((key) => {
-    const w = pending[key];
-    if (!w.name) {
-      // a corrected show is wrong in every language: the torrent's titles leave all of them
-      const hash = key.split(':')[0];
-      Object.keys(buckets).forEach((l) => {
-        Object.keys(buckets[l]).forEach((k) => {
-          if (k.split(':')[0] === hash) delete buckets[l][k];
-        });
-      });
-      return;
-    }
+  Object.keys(pending).forEach((mark) => {
+    const w = pending[mark];
     const m = buckets[w.l] || {};
-    m[key] = w.name;
-    buckets[w.l] = m;
+    if (w.name) m[w.key] = w.name;
+    else delete m[w.key];
+    if (Object.keys(m).length) buckets[w.l] = m;
+    else delete buckets[w.l];
   });
   pending = {};
   Object.keys(buckets).forEach((l) => {
@@ -157,11 +149,12 @@ export function rememberEpisodeName(hash: string, season: number, episode: numbe
   if (real) {
     if (language === nameLang) episodeNames.set(key, real);
     trimNames();
-    pending[key] = { l: language, name: real };
-  } else {
-    if (language === nameLang) episodeNames.delete(key);
-    pending[key] = { l: language, name: '' };
+  } else if (language === nameLang) {
+    episodeNames.delete(key);
   }
+  // an empty name removes this episode's title only: a season where TMDB named two of ten episodes
+  // must not lose the other eight. Clearing a whole torrent is forgetEpisodeNames' job.
+  pending[language + '|' + key] = { l: language, key: key, name: real };
   scheduleSave();
 }
 
@@ -169,18 +162,29 @@ export function rememberEpisodeName(hash: string, season: number, episode: numbe
 export function forgetEpisodeNames(hashes: string[]): void {
   namesFresh();
   const drop = new Set(hashes.map((h) => h.toLowerCase()));
+  const belongs = (key: string) => drop.has(key.split(':')[0]);
   let gone = false;
-  const mark = (key: string) => {
-    if (drop.has(key.split(':')[0])) {
-      episodeNames.delete(key);
-      pending[key] = { l: nameLang, name: '' };
-      gone = true;
-    }
-  };
-  Array.from(episodeNames.keys()).forEach(mark);
+  Array.from(episodeNames.keys()).forEach((key) => {
+    if (!belongs(key)) return;
+    episodeNames.delete(key);
+    pending[nameLang + '|' + key] = { l: nameLang, key: key, name: '' };
+    gone = true;
+  });
   // a title stored in another language is not in the live map, so storage is walked as well
   const buckets = readBuckets();
-  Object.keys(buckets).forEach((l) => Object.keys(buckets[l]).forEach(mark));
+  Object.keys(buckets).forEach((l) => {
+    Object.keys(buckets[l]).forEach((key) => {
+      if (!belongs(key)) return;
+      pending[l + '|' + key] = { l: l, key: key, name: '' };
+      gone = true;
+    });
+  });
+  // a name that has not reached storage yet (the save is debounced) must not land after the correction
+  Object.keys(pending).forEach((mark) => {
+    if (!belongs(pending[mark].key)) return;
+    pending[mark] = { l: pending[mark].l, key: pending[mark].key, name: '' };
+    gone = true;
+  });
   if (gone) scheduleSave();
 }
 

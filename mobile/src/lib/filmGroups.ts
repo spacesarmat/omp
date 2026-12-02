@@ -34,7 +34,20 @@ function keysOf(tor: Torrent): string[] {
  * The film group of each torrent (index of its first member), or -1; films sharing any key are one film, except that
  * two groups matched to different TMDB films are never joined (a shared name key must not chain different films).
  */
+// the grouping of the last asked list: library tiles ask per card, and rebuilding the union-find for
+// the whole library on every tile made a screen of N films quadratic. The library signal is replaced
+// on every change, so a same-instance list means the same content.
+let ownersList: Torrent[] | null = null;
+let ownersCache: number[] = [];
+
 function filmOwners(list: Torrent[]): number[] {
+  if (ownersList === list) return ownersCache;
+  ownersCache = buildOwners(list);
+  ownersList = list;
+  return ownersCache;
+}
+
+function buildOwners(list: Torrent[]): number[] {
   const parent = list.map((_, i) => i);
   // the TMDB id of each group root, 0 while unknown
   const movie = list.map((tor) => (isFilm(tor) ? cachedMovieId(tor.hash) : 0));
