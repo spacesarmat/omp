@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { movieName, movieNameFor, movieId, rememberMovie, resetMovieNames, MOVIE_MAX } from '../../src/lib/movieNames';
+import { movieName, movieNameFor, movieId, movieMatchStamp, rememberMovie, resetMovieNames, MOVIE_MAX } from '../../src/lib/movieNames';
 import { lang } from '../../src/i18n';
 
 const KEY = 'tsp.movieTmdb';
@@ -37,6 +37,11 @@ describe('movieNames: the saved TMDB title of a film', () => {
     expect(movieNameFor(['zz', 'b1', 'a1'])).toBe('Сигнал');
     expect(movieNameFor(['zz', 'b1'])).toBe('');
     expect(movieNameFor([])).toBe('');
+  });
+  it('marks a new match so the film groups are rebuilt', () => {
+    const before = movieMatchStamp();
+    rememberMovie('a1', { id: 5, title: 'Сигнал', year: 2026 }, 1000);
+    expect(movieMatchStamp()).toBeGreaterThan(before);
   });
   it('does not lend another language title to this one', () => {
     rememberMovie('a1', { id: 5, title: 'Сигнал', year: 2026 }, 1000);

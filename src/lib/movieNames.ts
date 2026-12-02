@@ -20,6 +20,14 @@ interface MovieRow {
 }
 
 let rows: { [hash: string]: MovieRow } | null = null;
+// grouping films depends on the saved ids as well: a match learned while browsing must invalidate the
+// groups cached by the (unchanged) library array
+let stamp = 0;
+
+/** A number that changes whenever a saved film match changes. */
+export function movieMatchStamp(): number {
+  return stamp;
+}
 
 function read(): { [hash: string]: MovieRow } {
   if (rows) return rows;
@@ -97,6 +105,7 @@ export function rememberMovie(hash: string, card: { id: number; title: string; y
       .forEach((k) => delete map[k]);
   }
   rows = map;
+  stamp++;
   saveJson(SAVED_KEY, map);
 }
 

@@ -4,6 +4,7 @@
 import type { Torrent } from '../../../src/api/types';
 import { groupLibrary, isSeries, type LibraryItem } from '../../../src/lib/seriesGroups';
 import { cachedMovieId } from '../../../src/lib/useMovieCard';
+import { movieMatchStamp } from '../../../src/lib/movieNames';
 import { continueWatching, lastPlayedAt } from '../../../src/store/progress';
 import { filmKeys } from './duplicates';
 
@@ -39,11 +40,14 @@ function keysOf(tor: Torrent): string[] {
 // on every change, so a same-instance list means the same content.
 let ownersList: Torrent[] | null = null;
 let ownersCache: number[] = [];
+let ownersStamp = -1;
 
 function filmOwners(list: Torrent[]): number[] {
-  if (ownersList === list) return ownersCache;
+  // the array alone is not enough: two releases can share a TMDB id learned after this list was made
+  if (ownersList === list && ownersStamp === movieMatchStamp()) return ownersCache;
   ownersCache = buildOwners(list);
   ownersList = list;
+  ownersStamp = movieMatchStamp();
   return ownersCache;
 }
 

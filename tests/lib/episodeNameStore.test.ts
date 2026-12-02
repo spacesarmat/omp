@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { applyLanguageSetting } from '../../src/i18n';
-import { cachedEpisodeName, forgetEpisodeNames, rememberEpisodeName, resetEpisodeNames, EP_MAX } from '../../src/lib/episodeNames';
+import { cachedEpisodeName, forgetEpisodeNames, rememberEpisodeName, rememberSeasonNames, resetEpisodeNames, EP_MAX } from '../../src/lib/episodeNames';
 
 const KEY = 'tsp.epNames';
 
@@ -119,6 +119,29 @@ describe('saved episode names', () => {
     vi.advanceTimersByTime(1100);
     applyLanguageSetting('ru');
     expect(cachedEpisodeName('h', 4, 1)).toBe('');
+  });
+  it('shows a queued name when the language reloads before the write', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    applyLanguageSetting('en');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+    applyLanguageSetting('ru');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('Что тебя не убивает');
+  });
+  it('does not let a placeholder delete a saved name', () => {
+    rememberEpisodeName('h', 4, 1, 'Пилот');
+    vi.advanceTimersByTime(1100);
+    rememberSeasonNames('h', 4, { 1: { n: 1, title: 'Episode 1', airDate: '', runtime: 0, overview: '' }, 2: { n: 2, title: 'Вторая', airDate: '', runtime: 0, overview: '' } });
+    vi.advanceTimersByTime(1100);
+    resetEpisodeNames();
+    expect(cachedEpisodeName('h', 4, 1)).toBe('Пилот');
+    expect(cachedEpisodeName('h', 4, 2)).toBe('Вторая');
+  });
+  it('writes a correction without waiting for the debounce', () => {
+    rememberEpisodeName('h', 4, 1, 'Пилот');
+    vi.advanceTimersByTime(1100);
+    forgetEpisodeNames(['h']);
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(raw.ru === undefined).toBe(true);
   });
   it('ignores a stored snapshot of another shape', () => {
     localStorage.setItem(KEY, JSON.stringify({ l: 'ru', m: 'no' }));

@@ -3,7 +3,7 @@
 // arrives (and for good when TMDB cannot be reached).
 import { useEffect, useState } from 'preact/hooks';
 import type { Torrent } from '../api/types';
-import { realEpisodeName, rememberEpisodeName, savedSeasonNames, seasonEpisodes, showForTorrent, showOf, type EpisodeMap, type ShowInfo } from './episodeNames';
+import { realEpisodeName, rememberSeasonNames, savedSeasonNames, seasonEpisodes, showForTorrent, showOf, type EpisodeMap, type ShowInfo } from './episodeNames';
 import type { Episode } from '../catalog/tmdb';
 import { seriesMatchVersion } from './seriesMatch';
 import { lang } from '../i18n';
@@ -62,15 +62,11 @@ export function useTmdbEpisodes(tor: Torrent | null | undefined, seasons: number
     seasons.forEach((n) => {
       seasonEpisodes(show, n).then((m) => {
         if (!alive) return;
-        if (hash) {
-          Object.keys(m).forEach((k) => {
-            const row = m[+k];
-            rememberEpisodeName(hash, n, +k, row && row.title ? row.title : '', at);
-          });
-        }
         // fresh answers win; a saved title is kept where TMDB has only a placeholder, and a season that
         // failed to load (seasonEpisodes answers {}) must not erase the names read from storage
-        setEps((cur) => ({ ...cur, [n]: mergeSeasonEpisodes(seeded[n] || {}, m) }));
+        const merged = mergeSeasonEpisodes(seeded[n] || {}, m);
+        if (hash) rememberSeasonNames(hash, n, merged, at);
+        setEps((cur) => ({ ...cur, [n]: merged }));
       });
     });
     return () => {

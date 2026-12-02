@@ -65,6 +65,13 @@ function loadNames(): void {
   Object.keys(m).forEach((k) => {
     if (episodeNames.size < EP_MAX) episodeNames.set(k, m[k]);
   });
+  // a name written this second has not reached storage yet (the save is debounced): it belongs here too
+  Object.keys(pending).forEach((mark) => {
+    const w = pending[mark];
+    if (w.l !== nameLang) return;
+    if (w.name) episodeNames.set(w.key, w.name);
+    else episodeNames.delete(w.key);
+  });
 }
 
 function flushNames(): void {
@@ -158,6 +165,14 @@ export function rememberEpisodeName(hash: string, season: number, episode: numbe
   scheduleSave();
 }
 
+/** Store the real names of a season: a TMDB placeholder («Episode 7») must never delete a saved title. */
+export function rememberSeasonNames(hash: string, season: number, eps: { [ep: number]: Episode }, at?: string): void {
+  Object.keys(eps || {}).forEach((k) => {
+    const row = eps[+k];
+    if (row && realEpisodeName(row.title)) rememberEpisodeName(hash, season, +k, row.title, at);
+  });
+}
+
 /** Drop saved titles for these torrents. A corrected show must not keep the previous show's names, in any language. */
 export function forgetEpisodeNames(hashes: string[]): void {
   namesFresh();
@@ -185,7 +200,8 @@ export function forgetEpisodeNames(hashes: string[]): void {
     pending[mark] = { l: pending[mark].l, key: pending[mark].key, name: '' };
     gone = true;
   });
-  if (gone) scheduleSave();
+  // a correction writes at once: waiting for the debounce could let a language reload read the old bucket
+  if (gone) flushNames();
 }
 
 /** Forget the matched shows (tests). */

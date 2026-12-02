@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { groupPhoneLibrary, filmReleases, phoneItemHashes } from '../src/lib/filmGroups';
 import { reloadProgress, saveProgress, serverViewed } from '../../src/store/progress';
+import { rememberMovie } from '../../src/lib/movieNames';
 import type { Torrent } from '../../src/api/types';
 
 const film = (hash: string, title: string, timestamp: number): Torrent => ({ hash, title, category: 'movie', stat: 3, torrent_size: 1, timestamp });
@@ -15,6 +16,20 @@ beforeEach(() => {
   localStorage.clear();
   reloadProgress();
   serverViewed.value = [];
+});
+
+describe('film groups and a TMDB id learned later', () => {
+  const X1 = film('x1', 'Северный маяк / Northern Beacon (2021) WEB-DL 1080p', 5);
+  const X2 = film('x2', 'Маяк на севере / Beacon North (2022) BDRip 2160p', 6);
+
+  it('regroups the same array instance when a match arrives', () => {
+    const list = [X1, X2];
+    expect(filmReleases(list, X1).map((t) => t.hash)).toEqual(['x1']);
+    // the library array is untouched: only the saved TMDB ids changed
+    rememberMovie('x1', { id: 900, title: 'Маяк', year: 2021 }, 1);
+    rememberMovie('x2', { id: 900, title: 'Маяк', year: 2021 }, 2);
+    expect(filmReleases(list, X1).map((t) => t.hash).sort()).toEqual(['x1', 'x2']);
+  });
 });
 
 describe('groupPhoneLibrary', () => {
