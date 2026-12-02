@@ -32,6 +32,7 @@ import {
 } from './desk.mjs';
 import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
 import { copyRecipient } from './bot.mjs';
+import { countNew, parseReport, recordFindings } from './subsFindings.mjs';
 import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, crashShotBytes, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
 import { monitorEnv } from './monitorChecks.mjs';
 import { probeAllServices } from './services.mjs';
@@ -43,6 +44,7 @@ let probeCache = { at: 0, value: null };
 const BROWSER_ROUTES = {
   '/v1/rollout': { methods: 'GET, OPTIONS', headers: 'X-Device-Id' },
   '/v1/crash': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
+  '/v1/subs/findings': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
   '/v2/sync/presence': { methods: 'GET, POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
 };
 
@@ -115,6 +117,7 @@ function want(path) {
     path === '/admin/api/logins' ||
     path === '/v1/presence' ||
     path === '/v1/crash' ||
+    path === '/v1/subs/findings' ||
     path === '/v1/promo' ||
     path === '/v1/rollout'
   );
@@ -127,6 +130,7 @@ export async function handleDesk(ctx) {
   if (path === '/admin/api/events' && req.method === 'GET') return openEvents(ctx);
   if (path === '/v1/presence' && req.method === 'POST') return presence(ctx);
   if (path === '/v1/crash' && req.method === 'POST') return crashPost(ctx);
+  if (path === '/v1/subs/findings' && req.method === 'POST') return subsFindingsPost(ctx);
   if (path === '/v1/promo' && req.method === 'POST') return promoPost(ctx);
   if (path === '/v1/rollout' && req.method === 'GET') return rollout(ctx);
   const admin = ctx.adminOf(req);
@@ -757,6 +761,64 @@ async function crashPost(ctx) {
   }
   publishAdmin({ type: 'crash' });
   crashSend(ctx, 200, { ok: true, stored: true });
+  return true;
+}
+
+function subsSend(ctx, status, value) {
+  ctx.send(
+    ctx.res,
+    status,
+    JSON.stringify(value),
+    browserReadCors('/v1/subs/findings', { 'content-type': 'application/json; charset=utf-8' }),
+  );
+}
+
+/**
+ * A device reports what its subscription check found. A notice may only go to a person the server can
+ * name, so an account is required: unlike /v1/crash, an anonymous report is useless here and is refused.
+ */
+async function subsFindingsPost(ctx) {
+  const body = await ctx.readBody(ctx.req);
+  const parsed = body && body.payload ? safePayload(body.payload) : body || {};
+  const token = String(ctx.req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const rawDevice = String(ctx.req.headers['x-device-id'] || '').slice(0, 128);
+  const now = Date.now();
+  const ip = ctx.clientIp ? ctx.clientIp(ctx.req) : '';
+  // the IP slot first: a new X-Device-Id must not buy another one
+  if (!allowRate('sfp:' + (ip || 'unknown'), now, 12, 60 * 1000)) {
+    subsSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  if (!token) {
+    subsSend(ctx, 401, { error: 'token_required' });
+    return true;
+  }
+  const state = await ctx.store.read();
+  const caller = await ctx.deviceCaller(state, token, rawDevice, now);
+  if (!caller || caller.error) {
+    subsSend(ctx, 401, { error: (caller && caller.error) || 'bad_token' });
+    return true;
+  }
+  const sub = state.subscriptions.find((s) => caller.code && s.id === caller.code.subscriptionId);
+  const accountId = sub ? sub.accountId : '';
+  if (!accountId) {
+    subsSend(ctx, 401, { error: 'no_account' });
+    return true;
+  }
+  const device = rawDevice ? deviceKey(rawDevice) : '';
+  if (device && !allowRate('sfd:' + device, now, 12, 60 * 1000)) {
+    subsSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  const report = parseReport({ ...parsed, deviceId: rawDevice });
+  if (!report.ok) {
+    subsSend(ctx, 400, { error: report.error });
+    return true;
+  }
+  const before = countNew(state, accountId, report);
+  await ctx.store.update((cur) => ({ state: recordFindings(cur, accountId, report, now) }));
+  publishAdmin({ type: 'subs' });
+  subsSend(ctx, 200, { ok: true, stored: before });
   return true;
 }
 
