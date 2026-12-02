@@ -121,7 +121,10 @@ main() {
   remote+="; export GITHUB_TOKEN=\"\$token\""
   remote+="; unset token"
   remote+="; set +e"
-  remote+="; ${qdir}/deploy.sh${dry} ${qref}"
+  # deploy.sh must run as root: /opt/omp-vps/.env is root:root 0600 and it rsyncs to /opt, reloads
+  # caddy, and runs docker. sudo strips env, so pass the download token explicitly. If the login user is
+  # already root this is a no-op; otherwise it needs NOPASSWD sudo (else -n fails fast, not hangs).
+  remote+="; sudo -n env \"GITHUB_TOKEN=\$GITHUB_TOKEN\" bash ${qdir}/deploy.sh${dry} ${qref}"
   remote+="; status=\$?"
   remote+="; rm -rf ${qdir}"
   remote+="; exit \$status"
