@@ -9,13 +9,14 @@ import { isLibraryFilm } from '../monitor/better';
 import { titleCore } from './posterSearch';
 import { identityText } from './keptQuality';
 import { findMovie } from './tmdbMovie';
+import { movieId, rememberMovie } from './movieNames';
 
 const cache = new Map<string, CatalogCard | null>();
 
-/** The TMDB id of the film a torrent was matched to on its screen (this run); 0 when not looked up or not found. */
+/** The TMDB id of the film a torrent was matched to (this run, or an earlier one that was saved); 0 when unknown. */
 export function cachedMovieId(hash: string): number {
   const c = cache.get(hash);
-  return c ? c.id : 0;
+  return c ? c.id : movieId(hash);
 }
 
 export function useMovieCard(tor: Torrent | undefined | null): CatalogCard | null {
@@ -49,7 +50,11 @@ export function useMovieLookup(tor: Torrent | undefined | null): { card: Catalog
       .then((c) => findMovie(c, core, year))
       .then(
         (r) => {
-          if (r) cache.set(hash, r);
+          if (r) {
+            cache.set(hash, r);
+            // saved as well: «Мои» shows the film's TMDB name after a restart, not the release file
+            rememberMovie(hash, { id: r.id, title: r.title, year: r.year });
+          }
           if (live) {
             setCard(r);
             setSettled(hash);

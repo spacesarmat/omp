@@ -7,6 +7,7 @@ import { baseName, parseEpisode, playableFiles, stripExt, type EpisodeInfo, type
 import { libraryTitle } from './libraryView';
 import { groupLibrary, singleGroup, type SeriesGroup } from './seriesGroups';
 import { cachedSeriesMatch } from './seriesMatch';
+import { movieName } from './movieNames';
 import { realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from './episodeNames';
 import { torrentFiles } from './torrentName';
 import { parseEpisodeRange } from '../monitor/episodes';
@@ -37,7 +38,11 @@ export function seriesName(g: SeriesGroup): string {
 export function torrentName(tor: Torrent, list: Torrent[]): string {
   const g = seriesGroupOf(tor, list);
   const card = g ? cachedSeriesMatch(g.key) : null;
-  return card && card.title ? card.title : libraryTitle(tor).title;
+  if (card && card.title) return card.title;
+  // a film the person has opened once is named by TMDB, not by its release file (movieNames.ts)
+  const film = movieName(tor.hash);
+  if (film) return film;
+  return libraryTitle(tor).title;
 }
 
 // anime-style numbers the episode parser leaves alone: «Name - 01 RAW», «Name_[11]_[HEVC]»
