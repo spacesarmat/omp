@@ -698,6 +698,7 @@ export const uz: EnDict<typeof ru> = {
     areaInstall: "o'rnatish",
     scrubFile: "hujjat",
     scrubServer: "server",
+    hostEmbedded: "ichki",
     platform: "Platforma",
     model: "Model",
     records: "Kirishlar",

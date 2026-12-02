@@ -149,6 +149,7 @@ export const NOT_BACKED_UP: string[] = [
   'tsp.recentQueries', // last source searches: per device
   'tsp.wifiServers', // which TorrServer this phone uses on a Wi-Fi: per device, not the TV
   'tsp.log', // error log: personal, per device
+  'tsp.logTag', // salt behind the short server tags in the log: per device, it must not travel with a copy
   'tsp.addressInput', // keypad or system keyboard for the server address: per device
   'tsp.newsFeed', // cache of the release feed
   'tsp.torrents', // cache of the server's list

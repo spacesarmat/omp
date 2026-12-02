@@ -649,6 +649,7 @@ export const uk: typeof ru = {
     areaInstall: "встановлення",
     scrubFile: "файл",
     scrubServer: "сервер",
+    hostEmbedded: "вбудований",
     platform: "Платформа",
     model: "Модель",
     records: "Записів",

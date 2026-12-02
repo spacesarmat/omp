@@ -72,6 +72,8 @@ describe('crash report contract', () => {
     expect(wireBytes('ааа')).toBe(18);
     const r = buildCrash({ kind: 'window', message: 'boom', stack: 'at run (a.js:1:1)', platform: 'phone' });
     expect(r.logs).toContain('поломка');
+    // the report line carries its own time: the ring spans days, and a reader must see when it happened
+    expect(r.logs).toMatch(/^\d\d-\d\d \d\d:\d\d error app поломка/);
     expect(() => crashBody(r, true)).not.toThrow();
     expect(new URLSearchParams(crashBody(r, true)).toString().length).toBeLessThanOrEqual(262144);
   });

@@ -649,6 +649,7 @@ export const be: typeof ru = {
     areaInstall: "усталяванне",
     scrubFile: "файл",
     scrubServer: "сервер",
+    hostEmbedded: "убудаваны",
     platform: "Платформа",
     model: "Мадэль",
     records: "Запісаў",

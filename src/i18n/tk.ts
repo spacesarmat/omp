@@ -698,6 +698,7 @@ export const tk: EnDict<typeof ru> = {
     areaInstall: "Gurnama",
     scrubFile: "faýl",
     scrubServer: "sunujy",
+    hostEmbedded: "içki",
     platform: "Platforma",
     model: "Modeli",
     records: "Girişler",

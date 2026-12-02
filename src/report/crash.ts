@@ -1,7 +1,7 @@
 // Crash reports: last log lines, breadcrumbs, offline queue. Secrets are scrubbed before they are stored.
 import { billingPost } from '../billing/client';
 import { withDeviceToken } from '../billing/tokens';
-import { logEntries, scrub } from '../lib/log';
+import { logEntries, reportLine, scrub } from '../lib/log';
 import { loadJson, saveJson, isObject } from '../store/storage';
 import { settings } from '../store/settings';
 import { APP_VERSION } from '../version';
@@ -107,7 +107,7 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
   const stack = scrubStack(part.stack || '');
   const logs = logEntries()
     .slice(-500)
-    .map((e) => e.l + ' ' + e.a + ' ' + e.x)
+    .map(reportLine)
     .join('\n')
     .slice(0, 60000);
   let screenshot = part.screenshot && part.screenshot.length <= CRASH_SHOT_LIMIT ? part.screenshot : '';

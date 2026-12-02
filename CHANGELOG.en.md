@@ -4,6 +4,12 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [tech] The error log became readable: repeats of the same entry inside five minutes fold into one line with a counter (x84) instead of filling the 500-entry ring
+- [tech] A failed background server poll is logged as warn, not error, and a server shows as a role: "built-in", a site name or a short tag. It is now clear which server does not answer, and addresses still never reach the log
+- [tech] A log line in a crash report carries its time, and a span when the event repeated. Tapping an unreachable TV is no longer logged as an unhandled app error and no longer files a phantom crash in the admin panel
+
 ## 0.30.5-beta.5
 
 - [phone] The built-in TorrServer updates inside the app: it offers the build the app can install itself and no longer sends you to a GitHub release page
