@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { groupPhoneLibrary, filmReleases, phoneItemHashes } from '../src/lib/filmGroups';
 import { reloadProgress, saveProgress, serverViewed } from '../../src/store/progress';
-import { rememberMovie } from '../../src/lib/movieNames';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import type { Torrent } from '../../src/api/types';
 
 const film = (hash: string, title: string, timestamp: number): Torrent => ({ hash, title, category: 'movie', stat: 3, torrent_size: 1, timestamp });
@@ -14,6 +14,7 @@ const S1: Torrent = { hash: 's1', title: 'Тёмная материя / Dark Mat
 
 beforeEach(() => {
   localStorage.clear();
+  resetMovieNames();
   reloadProgress();
   serverViewed.value = [];
 });
@@ -79,6 +80,22 @@ describe('groupPhoneLibrary', () => {
 });
 
 describe('filmReleases', () => {
+  it('rebuilds release groups when the library list is replaced', () => {
+    const initial = [A1, OTHER];
+    expect(filmReleases(initial, A1)).toEqual([A1]);
+    expect(filmReleases(initial, OTHER)).toEqual([OTHER]);
+
+    // Neither release title matches. A saved TMDB id links the aliases even before either is opened.
+    rememberMovie(A1.hash, { id: 10, title: 'Полуночный архив', year: 2026 });
+    rememberMovie(OTHER.hash, { id: 10, title: 'Полуночный архив', year: 2026 });
+    resetMovieNames();
+    const refreshed = initial.slice();
+    expect(filmReleases(refreshed, A1)).toEqual([A1, OTHER]);
+    expect(filmReleases(refreshed, OTHER)).toEqual([A1, OTHER]);
+
+    expect(filmReleases([A1], A1)).toEqual([A1]);
+  });
+
   it('lists the releases of the film, itself included; none for a lone film or a series', () => {
     expect(filmReleases([A1, OTHER, A2], A2).map((x) => x.hash)).toEqual(['a1', 'a2']);
     expect(filmReleases([A1, OTHER], OTHER).map((x) => x.hash)).toEqual(['b1']);

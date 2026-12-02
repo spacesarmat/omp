@@ -52,6 +52,18 @@ describe('movieNames: the saved TMDB title of a film', () => {
     resetMovieNames();
     expect(movieName('a1')).toBe('Сигнал');
   });
+  it('retains both translations after saving the same release in two languages', () => {
+    rememberMovie('A1', { id: 11, title: 'Сигнал', year: 2026 }, 1000);
+    lang.value = 'en';
+    expect(movieId('a1')).toBe(11);
+    expect(movieName('a1')).toBe('');
+    rememberMovie('a1', { id: 11, title: 'Signal', year: 2026 }, 1001);
+    resetMovieNames();
+    expect(movieName('A1')).toBe('Signal');
+    lang.value = 'ru';
+    expect(movieName('a1')).toBe('Сигнал');
+  });
+
   it('keeps the most recent MOVIE_MAX films', () => {
     for (let i = 0; i < MOVIE_MAX + 10; i++) rememberMovie('h' + i, { id: i + 1, title: 'Фильм ' + i, year: 2000 }, 1000 + i);
     expect(movieName('h0')).toBe('');

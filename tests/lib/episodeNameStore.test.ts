@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { applyLanguageSetting } from '../../src/i18n';
-import { cachedEpisodeName, forgetEpisodeNames, rememberEpisodeName, rememberSeasonNames, resetEpisodeNames, EP_MAX } from '../../src/lib/episodeNames';
+import { cachedEpisodeName, forgetEpisodeNames, rememberEpisodeName, rememberSeasonNames, resetEpisodeNames, savedSeasonNames, EP_MAX } from '../../src/lib/episodeNames';
 
 const KEY = 'tsp.epNames';
 
@@ -23,6 +23,20 @@ describe('saved episode names', () => {
     vi.advanceTimersByTime(1100);
     resetEpisodeNames();
     expect(cachedEpisodeName('h', 4, 1)).toBe('Что тебя не убивает');
+  });
+  it('seeds only the requested release and season without inventing episode metadata', () => {
+    rememberEpisodeName('H', 1, 2, 'Переправа');
+    rememberEpisodeName('h', 2, 2, 'Другой сезон');
+    rememberEpisodeName('other', 1, 3, 'Другой сериал');
+    vi.advanceTimersByTime(1100);
+    resetEpisodeNames();
+
+    expect(savedSeasonNames('H', 1)).toEqual({
+      2: { n: 2, title: 'Переправа', airDate: '', runtime: 0, overview: '' },
+    });
+    expect(savedSeasonNames('h', 3)).toEqual({});
+    applyLanguageSetting('en');
+    expect(savedSeasonNames('h', 1)).toEqual({});
   });
   it('waits for the burst of a season screen and writes once', () => {
     for (let i = 1; i <= 8; i++) rememberEpisodeName('h', 4, i, 'Серия названа ' + i);

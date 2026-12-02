@@ -92,6 +92,15 @@ describe('torrentName: the TV names a torrent like the phone', () => {
     expect(torrentName(avatar, list)).toBe('Аватар: Пламя и Пепел');
   });
 
+  it('uses sibling releases as a fallback and prefers the selected release if both are named', () => {
+    const alternate = { ...film, hash: 'alternate' };
+    rememberMovie(alternate.hash, { id: 7, title: 'Имя другой раздачи', year: 2026 });
+    expect(torrentName(film, [film, alternate], [alternate.hash])).toBe('Имя другой раздачи');
+
+    rememberMovie(film.hash, { id: 7, title: 'Имя выбранной раздачи', year: 2026 });
+    expect(torrentName(film, [film, alternate], [alternate.hash])).toBe('Имя выбранной раздачи');
+  });
+
   it('prefers the saved TMDB title of a film over the release name', () => {
     rememberMovie(film.hash, { id: 77, title: 'Тихий сигнал', year: 2026 }, 1);
     expect(torrentName(film, list)).toBe('Тихий сигнал');

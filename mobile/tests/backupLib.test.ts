@@ -46,6 +46,8 @@ describe('collectBackup', () => {
     put('tsp.newsFeed', { items: [] });
     put('tsp.torrents', [{ hash: 'h' }]);
     put('tsp.seenVersion', '0.13.0');
+    put('tsp.movieTmdb', { h: { id: 7, year: 2024, t: { ru: 'Сигнал' } } });
+    put('tsp.epNames', { ru: { 'h:1:1': 'Пилот' } });
     put('tsp.progress', { a: 1 });
     put('tsp.subsSeen', { x1: { k: ['a'] } });
     localStorage.setItem('tsp.cookie.rutracker', '"bb_session=1"');
