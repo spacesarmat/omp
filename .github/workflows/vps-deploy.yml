@@ -1,6 +1,10 @@
 # Manual deploy of the landing page, Caddyfile, and billing source.
-# Does not run on push. Required repository secrets (not created here):
-#   VPS_HOST        — hostname or user@host (user defaults to root, port 22)
+# Does not run on push. Runs on a SELF-HOSTED runner on the LAN: the VPS host is a
+# private address (e.g. 192.168.1.211) and a GitHub-hosted runner cannot reach it.
+# Provision the runner once on the LAN box — see ops/vps/RUNNER-SETUP.md / install-runner.sh.
+# Required repository secrets (not created here):
+#   VPS_HOST        — hostname or user@host (user defaults to root, port 22); set to the LAN address,
+#                     or localhost/127.0.0.1 when the runner runs on the VPS itself
 #   VPS_SSH_KEY     — private key authorized on the VPS
 #   VPS_KNOWN_HOSTS — pinned public host key from ssh-keyscan or the server's public host key
 # The job stops before SSH when any required secret is missing.
@@ -29,7 +33,8 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # self-hosted runner on the LAN (must be online with label "omp-nuc"). See ops/vps/RUNNER-SETUP.md.
+    runs-on: [self-hosted, omp-nuc]
     steps:
       # Checkout this workflow's revision. inputs.ref is only the release
       # the VPS downloads; an older tag does not have these scripts.
