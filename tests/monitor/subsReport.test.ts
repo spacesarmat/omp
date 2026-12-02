@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { REPORT_MAX, buildReport, reportFindings } from '../../src/monitor/subsReport';
+import { REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
 import type { Finding, Subscription } from '../../src/monitor/types';
 
 const H = 'a'.repeat(40);
@@ -43,6 +43,24 @@ describe('buildReport', () => {
     expect(JSON.parse(buildReport(sub(), many)!).items.length).toBe(REPORT_MAX);
     const long = JSON.parse(buildReport(sub(), [finding(H, 'х'.repeat(400))])!).items[0];
     expect(long.title.length).toBe(200);
+  });
+});
+
+describe('reportSubscriptionOff', () => {
+  it('tells billing to drop the queue of this subscription', async () => {
+    const seen: Record<string, string>[] = [];
+    const ok = await reportSubscriptionOff({} as never, 's1', (_c, body) => {
+      seen.push(body);
+      return Promise.resolve({ status: 200 });
+    });
+    expect(ok).toBe(true);
+    expect(JSON.parse(seen[0].payload)).toEqual({ subscriptionId: 's1', notifyTelegram: false, items: [] });
+  });
+  it('an empty id, a refusal or a throw all come back false', async () => {
+    expect(await reportSubscriptionOff({} as never, '', () => Promise.resolve({ status: 200 }))).toBe(false);
+    expect(await reportSubscriptionOff({} as never, 's1', () => Promise.resolve({ status: 401 }))).toBe(false);
+    expect(await reportSubscriptionOff({} as never, 's1', () => Promise.resolve({ ok: true }))).toBe(true);
+    expect(await reportSubscriptionOff({} as never, 's1', () => Promise.reject(new Error('offline')))).toBe(false);
   });
 });
 

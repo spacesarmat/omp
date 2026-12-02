@@ -46,7 +46,8 @@ export function buildReport(sub: Subscription, findings: Finding[]): string | nu
   });
 }
 
-type Send = (ctx: SourceContext, body: { [key: string]: string }) => Promise<{ status: number }>;
+/** A sender answers either with an HTTP status or with an ok flag (the phone wrapper may do either). */
+type Send = (ctx: SourceContext, body: { [key: string]: string }) => Promise<{ status?: number; ok?: unknown }>;
 
 const liveSend: Send = (ctx, body) =>
   withDeviceToken(ctx, (headers) => billingPost(ctx, '/v1/subs/findings', body, { headers, timeoutMs: 12000 }));
@@ -59,6 +60,23 @@ export function setSubsReportSender(fn: Send | null): void {
 }
 
 /**
+ * Tells billing that this subscription no longer wants notices (switch off, or the subscription deleted),
+ * so finds queued for it are dropped instead of being announced later. Best effort, like the report.
+ */
+export function reportSubscriptionOff(ctx: SourceContext, subId: string, send?: Send): Promise<boolean> {
+  if (!subId) return Promise.resolve(false);
+  const payload = JSON.stringify({ subscriptionId: String(subId).slice(0, 64), notifyTelegram: false, items: [] });
+  try {
+    return Promise.resolve((send || sender)(ctx, { payload })).then(
+      (res) => !!(res && (res.ok === true || res.status === 200)),
+      () => false,
+    );
+  } catch (e) {
+    return Promise.resolve(false);
+  }
+}
+
+/**
  * Posts the new finds of one subscription. Resolves to whether billing took them; never rejects and never
  * throws, because a check must not fail because of a notice.
  */
@@ -67,7 +85,7 @@ export function reportFindings(ctx: SourceContext, sub: Subscription, findings: 
   if (!payload) return Promise.resolve(false);
   try {
     return Promise.resolve((send || sender)(ctx, { payload })).then(
-      (res) => !!(res && res.status === 200),
+      (res) => !!(res && (res.ok === true || res.status === 200)),
       () => false,
     );
   } catch (e) {

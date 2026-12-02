@@ -14,6 +14,7 @@ import { TorrServerClient } from '../../src/api/torrserver';
 import { reloadSourcePrefs, setSourceOn } from '../../src/sources/store';
 import { registerSource, unregisterSource } from '../../src/sources/registry';
 import { addFindings, addSubscription, getSubscription, loadSubs, rememberSeen, seenKeys, unseenCount } from '../../src/monitor/subs';
+import { setSubsReportSender } from '../../src/monitor/subsReport';
 import { rememberCheck } from '../src/monitor/subHold';
 import { setCatalogClientForTests } from '../src/catalog/phoneCatalog';
 import type { CatalogCard } from '../../src/catalog/tmdb';
@@ -367,6 +368,11 @@ describe('SubFindings', () => {
 });
 
   it('the form saves Telegram on and off without changing the phone notification', async () => {
+    const sent: Record<string, string>[] = [];
+    setSubsReportSender((_c, body) => {
+      sent.push(body);
+      return Promise.resolve({ status: 200 });
+    });
     sheet();
     type('m-sub-query', 'Дюна');
     const tg = () => el.querySelector('[data-sub-telegram]') as HTMLButtonElement;
@@ -376,6 +382,8 @@ describe('SubFindings', () => {
     const id = loadSubs()[0].id;
     expect(getSubscription(id)!.notify).toBe(true);
     expect(getSubscription(id)!.notifyTelegram).toBe(true);
+    // turning it on needs no cancellation letter
+    expect(sent.length).toBe(0);
     const close = vi.fn();
     sheet({ sub: getSubscription(id)!, onClose: close });
     expect(tg().getAttribute('aria-checked')).toBe('true');
@@ -386,6 +394,10 @@ describe('SubFindings', () => {
     expect(getSubscription(id)!.notifyTelegram).toBe(false);
     expect(getSubscription(id)!.notify).toBe(true);
     expect(close).toHaveBeenCalled();
+    // billing is told to drop what it queued for this subscription
+    expect(sent.length).toBe(1);
+    expect(JSON.parse(sent[0].payload)).toEqual({ subscriptionId: id, notifyTelegram: false, items: [] });
+    setSubsReportSender(null);
   });
 
 describe('SubSheet in English', () => {
