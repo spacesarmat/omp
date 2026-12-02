@@ -25,6 +25,7 @@ import { HB_REPO_URL, updateTitle } from '../lib/updateInfo';
 import { platformKind } from '../platform/env';
 import { STORE_BUILD } from '../storeMode';
 import { logEntries, clearLog, logVersion, logTime, levelLabel, areaLabel } from '../lib/log';
+import { clearCrashReports } from '../report/crash';
 import { cacheOptions, preloadOptions, readaheadOptions, connsOptions, rateOptions, disconnectOptions, withCurrent } from '../lib/serverSettingsOptions';
 import { t, LANGS, type LanguageSetting } from '../i18n';
 import { openOnboarding } from '../onboarding/gate';
@@ -142,7 +143,7 @@ function LogBrief() {
         <Button
           focusKey="set-log-clear"
           label={t('tvSettings.clearLog')}
-          onPress={() => confirmDialog(t('tvSettings.clearLogAsk'), t('tvSettings.clear'), 'clear-log').then((ok) => { if (ok) clearLog(); })}
+          onPress={() => confirmDialog(t('tvSettings.clearLogAsk'), t('tvSettings.clear'), 'clear-log').then((ok) => { if (ok) { clearLog(); clearCrashReports(); } })}
         />
       </div>
     </div>

@@ -1,9 +1,13 @@
-import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, h } from 'preact';
 import { act } from 'preact/test-utils';
 import { init } from '@noriginmedia/norigin-spatial-navigation';
 import { AdvancedSettingsScreen } from '../../src/screens/Settings';
 import { log, clearLog, logEntries } from '../../src/lib/log';
+import { queueCrash, recentCrashReports, queuedCrashReports } from '../../src/report/crash';
+
+// The TV clear button confirms through the dialog; auto-accept it in this test.
+vi.mock('../../src/ui/dialog', () => ({ confirmDialog: () => Promise.resolve(true) }));
 
 function mount() {
   const host = document.createElement('div');
@@ -45,5 +49,20 @@ describe('TV Settings: brief log', () => {
     const btn = Array.from(host.querySelectorAll('.log-brief *')).find((n) => n.children.length === 0 && n.textContent === 'Очистить журнал');
     expect(btn).toBeTruthy();
     expect(btn!.closest('.row')).toBeTruthy();
+  });
+  it('clear also removes retained crash reports (parity with the phone)', async () => {
+    clearLog();
+    queueCrash({ kind: 'native', message: 'tv-clear-' + Date.now(), stack: 'at x (A.kt:1:1)', platform: 'tv' });
+    expect(recentCrashReports().length).toBeGreaterThan(0);
+    const host = mount();
+    const btn = Array.from(host.querySelectorAll('.button')).find((n) => (n.textContent || '').includes('Очистить журнал')) as HTMLElement | undefined;
+    expect(btn).toBeTruthy();
+    await act(async () => {
+      btn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(recentCrashReports().length).toBe(0);
+    expect(queuedCrashReports().length).toBe(0);
   });
 });
