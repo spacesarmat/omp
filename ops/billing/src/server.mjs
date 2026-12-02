@@ -160,6 +160,8 @@ import { CROWD_CACHE_TTL_MS, crowdDeviceKey } from './seedCrowd.mjs';
 import { createPlaybackStore } from './db/pg/playbackSql.mjs';
 import { parseProgressBody, parseProgressQuery } from './playbackProgress.mjs';
 import { createSyncStore, maySync, parseSyncBody, syncAudience } from './deviceSync.mjs';
+import { mainSubscription } from './logic.mjs';
+import { runSubsNotices } from './subsNotify.mjs';
 import { createSyncV2Store, legacyMutationId, parseSyncV2Body } from './deviceSyncV2.mjs';
 import { createSyncSocket } from './syncSocket.mjs';
 import { createPresenceStore, parsePresenceInput } from './playbackPresence.mjs';
@@ -4729,6 +4731,21 @@ export async function runReminders(file, fetchImpl, now) {
   const extra = claimed.referralMessages || [];
   const failedNotes = await sendReferralNotices(store, claimed.token, extra, net);
   if (failedNotes.length) await store.update((state) => ({ state: restoreReferralNotices(state, failedNotes) }));
+  // subscription finds for the person: same instance, same token, sendMessage only
+  if (claimed.token) {
+    const subsState = await store.read();
+    await runSubsNotices({
+      store,
+      now: at,
+      // paid only: a grace period must not buy a notice about new finds
+      isActive: (accountId) => {
+        const sub = mainSubscription(subsState, accountId);
+        return !!sub && sub.paidUntil > at;
+      },
+      send: (chatId, text) => sendCopied(store, claimed.token, chatId, text, net, {}),
+      log: (kind) => process.stderr.write('subs notice ' + kind + '\n'),
+    });
+  }
   return { sent, failed };
 }
 

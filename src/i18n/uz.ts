@@ -1446,7 +1446,7 @@ export const uz: EnDict<typeof ru> = {
       notifyHint: "har bir yangi qo'l uchun",
       telegram: "Telegram",
       bestBelow: "Eng yaxshi tarqatish, hatto bildirishnoma chegarasidan past bo'lsa ham",
-      telegramHint: "Telefon bilan alohida. Bot topilmalarni o'zi yubormaydi",
+      telegramHint: "Telegram va OMP pullik obunasi kerak",
       better: "Faqat eng yuqori sifat",
       betterHint: "faqat sifat avvalgi topilmalarnikidan yuqori bo'lganda hisobot bering",
       silentNote: "Allaqachon topilgan tarqatmalar bo'yicha sizga xabar berilmaydi. Keyingi tekshiruv ularning allaqachon mavjudligini oddiygina qayd etadi.",
