@@ -926,6 +926,54 @@ class OmpNativePlugin : Plugin() {
         call.resolve(ret)
     }
 
+    /**
+     * A JPEG of the current page for a manual report. Plugin methods run on the UI thread, which is
+     * what WebView.captureScreenshot needs (API 26 is the module minimum). The answer is kept well
+     * inside the 120000 character cap of buildCrash, or the picture is dropped instead of the report.
+     */
+    @PluginMethod
+    fun takeScreenshot(call: PluginCall) {
+        val view = bridge.webView
+        if (view == null) {
+            call.resolve(JSObject().put("data", ""))
+            return
+        }
+        val settled = java.util.concurrent.atomic.AtomicBoolean()
+        view.captureScreenshot(android.webkit.ValueCallback { bmp ->
+            val data = if (bmp == null) "" else encodeScreenshot(bmp)
+            bmp?.recycle()
+            // The callback can arrive twice on some devices; a second resolve would throw.
+            if (settled.compareAndSet(false, true)) call.resolve(JSObject().put("data", data))
+        })
+    }
+
+    private fun encodeScreenshot(bmp: android.graphics.Bitmap): String {
+        val charLimit = 110_000
+        val scale = if (bmp.width > 480) 480f / bmp.width else 1f
+        val scaled = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * scale).toInt().coerceAtLeast(1),
+                (bmp.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            bmp
+        }
+        var quality = 40
+        var bytes = ByteArray(0)
+        while (quality >= 20) {
+            val buf = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, buf)
+            bytes = buf.toByteArray()
+            if (bytes.size * 4 / 3 + 30 <= charLimit) break
+            quality -= 10
+        }
+        if (scaled !== bmp) scaled.recycle()
+        if (bytes.size * 4 / 3 + 30 > charLimit) return ""
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
     companion object {
         internal val NOT_SUPPORTED: String get() = I18n.s("plugin.notSupported")
         internal val START_FAILED: String get() = I18n.s("ts.startFailed")

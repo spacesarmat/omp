@@ -27,7 +27,7 @@ type Group = {
   hourly?: { t: number; v: number }[];
 };
 
-type Occurrence = { id: string; at: number; version: string; platform: string; device: string; kind: string; full: boolean };
+type Occurrence = { id: string; at: number; version: string; platform: string; device: string; kind: string; full: boolean; shot: boolean };
 type CrashUser = { deviceId: string; accountId: string; who: string; lastSeenAt: number };
 
 type Detail = {
@@ -310,6 +310,7 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
   const body = issueBody(detail?.draft || stubDraft(group), shown);
   const current = detail?.status || group.status;
   const noCases = detail && !(detail.occurrences || []).length;
+  const picked = (detail?.occurrences || []).find((o) => o.id === pick);
 
   return (
     <Modal title={group.title} onClose={onClose}>
@@ -391,6 +392,17 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
           <Button variant="secondary" size="sm" onClick={loadDetail}>
             Повторить
           </Button>
+        </div>
+      ) : null}
+      {picked?.shot ? (
+        <div className="border-b border-border px-4 py-2">
+          <div className="mb-1 text-xs text-muted-foreground">Экран устройства в момент сбоя</div>
+          <img
+            src={'/admin/api/crashes/shot?id=' + encodeURIComponent(group.id) + '&reportId=' + encodeURIComponent(picked.id)}
+            alt="Снимок экрана сбоя"
+            className="max-h-72 w-auto max-w-full rounded-md border border-border"
+            loading="lazy"
+          />
         </div>
       ) : null}
       <pre className="min-h-40 flex-1 overflow-auto whitespace-pre-wrap break-words bg-background p-4 font-mono text-xs">{shown || (filter.trim() ? 'Нет строк' : 'загрузка…')}</pre>

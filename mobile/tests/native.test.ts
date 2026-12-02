@@ -18,6 +18,11 @@ describe('native plugin wrapper outside Android', () => {
     expect(await native.rpcSetEnabled(true)).toBeNull();
   });
 
+  // A manual report is sent without a picture rather than not sent: the wrapper must answer '' off-device.
+  it('takes no screenshot off-device', async () => {
+    expect(await native.takeScreenshot()).toBe('');
+  });
+
   it('names the phone «Телефон»', async () => {
     expect(await native.phoneName()).toBe('Телефон');
   });

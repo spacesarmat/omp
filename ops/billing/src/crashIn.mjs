@@ -189,12 +189,52 @@ export function crashReport(state, groupId, reportId) {
 export function crashDetail(state, id) {
   const group = (state.crashGroups || []).find((g) => g.id === id) || null;
   if (!group) return { group: null, occurrences: [] };
-  const have = new Set((state.crashReports || []).filter((r) => r.groupId === id).map((r) => r.id));
+  const stored = new Map((state.crashReports || []).filter((r) => r.groupId === id).map((r) => [r.id, r]));
   const occurrences = (group.occurrences || [])
     .slice()
     .reverse()
-    .map((o) => ({ id: o.id, at: o.at, version: o.version, platform: o.platform, device: o.device, kind: o.kind, full: have.has(o.id) }));
+    .map((o) => {
+      const report = stored.get(o.id);
+      return {
+        id: o.id,
+        at: o.at,
+        version: o.version,
+        platform: o.platform,
+        device: o.device,
+        kind: o.kind,
+        full: !!report,
+        shot: !!(report && report.screenshot),
+      };
+    });
   return { group, occurrences };
+}
+
+/**
+ * A stored screenshot as image bytes. The field is a data URL from the device, so nothing is served
+ * before the payload actually decodes to a PNG or a JPEG: an admin page must not be able to render
+ * arbitrary bytes the phone sent as an image.
+ * @returns {{buf: Buffer, type: string}|null}
+ */
+export function crashShotBytes(state, groupId, reportId) {
+  const rows = (state.crashReports || []).filter((r) => r.groupId === groupId && (!reportId || r.id === reportId));
+  const report = rows.slice(-1)[0];
+  const raw = report && report.screenshot ? String(report.screenshot) : '';
+  const m = raw.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  const body = m[2];
+  if (body.length > 120000) return null;
+  let buf;
+  try {
+    buf = Buffer.from(body, 'base64');
+  } catch {
+    return null;
+  }
+  if (!buf || buf.length < 12) return null;
+  const png = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const jpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (png) return { buf, type: 'image/png' };
+  if (jpeg) return { buf, type: 'image/jpeg' };
+  return null;
 }
 
 /** Accounts behind a group's device keys, through the same registry the devices tab uses. */

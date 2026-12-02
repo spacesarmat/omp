@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { emptyState } from '../src/state.mjs';
 import { createPromo, redeemPromo } from '../src/logic.mjs';
-import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, ingestCrash, setCrashStatus } from '../src/crashIn.mjs';
+import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashShotBytes, ingestCrash, setCrashStatus } from '../src/crashIn.mjs';
 import { deviceKey } from '../src/desk.mjs';
 import { verifyDump } from '../src/pgBackup.mjs';
 
@@ -113,6 +113,33 @@ describe('promo, crashes, beta, backup list', () => {
     expect(crashAffectedUsers(withDevice.group, registry, [{ id: 'a1', telegramId: '77' }])).toEqual([{ deviceId: key.slice(0, 8), accountId: 'a1', who: '77', lastSeenAt: 25 }]);
     expect(crashAffectedUsers(withDevice.group, new Map(), [{ id: 'a1' }])).toEqual([]);
     expect(crashAffectedUsers(withDevice.group, null, [])).toEqual([]);
+  });
+
+  it('serves a stored screenshot only when it really is an image', () => {
+    const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 7)]).toString('base64');
+    const jpeg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24, 9)]).toString('base64');
+    const shot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: png }, 40);
+    const id = shot.group.id;
+    const detail = crashDetail(shot.state, id);
+    expect(detail.occurrences[0].shot).toBe(true);
+    const reportId = detail.occurrences[0].id;
+    expect(crashShotBytes(shot.state, id, reportId)).toMatchObject({ type: 'image/png' });
+
+    const jpg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: jpeg }, 41);
+    expect(crashShotBytes(jpg.state, jpg.group.id, crashDetail(jpg.state, jpg.group.id).occurrences[0].id).type).toBe('image/jpeg');
+
+    // Bytes that are not a picture never leave the server as one.
+    const text = 'data:image/png;base64,' + Buffer.from('not an image at all, just text here').toString('base64');
+    const bad = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: text }, 42);
+    expect(crashShotBytes(bad.state, bad.group.id, crashDetail(bad.state, bad.group.id).occurrences[0].id)).toBeNull();
+
+    const svg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: 'data:image/svg+xml;base64,AAAA' }, 43);
+    expect(crashShotBytes(svg.state, svg.group.id, crashDetail(svg.state, svg.group.id).occurrences[0].id)).toBeNull();
+
+    // No screenshot at all: the case is reported as such instead of an empty image.
+    const bare = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n' }, 44);
+    expect(crashDetail(bare.state, bare.group.id).occurrences[0].shot).toBe(false);
+    expect(crashShotBytes(bare.state, bare.group.id, crashDetail(bare.state, bare.group.id).occurrences[0].id)).toBeNull();
   });
 
   it('puts a stable share of devices into the beta and lists telegram audiences', () => {

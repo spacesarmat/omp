@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { sendManualReport } from '../../../src/report/crash';
 import { phoneSourceContext } from '../searchContext';
+import { native } from '../platform/native';
 import { navigate, goBack } from '../nav';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
@@ -326,7 +327,12 @@ export function ReportRow() {
             disabled={!comment.trim()}
             onClick={() => {
               const platform = typeof __DESKTOP__ !== 'undefined' && __DESKTOP__ ? 'desktop' : 'phone';
-              void sendManualReport(phoneSourceContext, platform, comment.trim(), '').then((ok) => setNote(ok ? t('settings.promoOk') : t('settings.promoBad')));
+              // The picture only ever accompanies an enabled diagnostics report: sendManualReport is
+              // the gate, and takeScreenshot answers '' on a build or a timeout without one.
+              void native
+                .takeScreenshot()
+                .then((shot) => sendManualReport(phoneSourceContext, platform, comment.trim(), shot))
+                .then((ok) => setNote(ok ? t('settings.promoOk') : t('settings.promoBad')));
             }}
           >
             {t('settings.reportSend')}

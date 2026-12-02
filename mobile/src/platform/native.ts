@@ -248,6 +248,8 @@ export interface OmpNativeApi {
   takePendingMagnet(): Promise<string | null>;
   /** Native crash and hang text, or '' when this build has no watcher. */
   takeNativeCrashes(): Promise<string>;
+  /** A JPEG data URL of the current page for a manual report, or '' when it is unavailable. */
+  takeScreenshot(): Promise<string>;
   onMagnet(cb: (link: string) => void): () => void;
   /** Starts the server (idempotent) on the interface that reaches tvIp; resolves the report URL. */
   startPlayerServer(tvIp: string): Promise<string>;
@@ -407,6 +409,7 @@ interface OmpNativePlugin {
   canInstallApks?(): Promise<{ granted?: unknown; selfInstall?: unknown }>;
   takePendingMagnet(): Promise<{ link?: string | null }>;
   takeNativeCrashes?: () => Promise<{ text?: string }>;
+  takeScreenshot?: () => Promise<{ data?: string }>;
   takePendingAudioOpen?(): Promise<{ hash?: string | null }>;
   startPlayerServer(o: { tvIp: string }): Promise<{ url: string }>;
   stopPlayerServer(): Promise<void>;
@@ -975,6 +978,21 @@ export const native: OmpNativeApi = {
     try {
       const r = await plugin.takeNativeCrashes();
       return r && r.text ? String(r.text) : '';
+    } catch {
+      return '';
+    }
+  },
+
+  // A missing screenshot must never hold up a report, so the native callback is raced with a timeout.
+  async takeScreenshot() {
+    if (!plugin || typeof plugin.takeScreenshot !== 'function') return '';
+    try {
+      const r = await Promise.race([
+        plugin.takeScreenshot(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      const data = r && r.data ? String(r.data) : '';
+      return data.startsWith('data:image/') && data.length <= 120000 ? data : '';
     } catch {
       return '';
     }
