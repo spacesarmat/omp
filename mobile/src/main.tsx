@@ -89,7 +89,7 @@ import('../../src/report/crash').then((m) => {
   const platform = typeof __DESKTOP__ !== 'undefined' && __DESKTOP__ ? 'desktop' : 'phone';
   m.installCrashHooks(platform, phoneSourceContext);
   return native.takeNativeCrashes().then((text) => {
-    if (text) m.queueCrash({ kind: 'native', message: text.slice(0, 400), stack: text, platform });
+    if (text) m.ingestNativeQueue(text, platform);
     m.crumb('start ' + platform);
     return m.flushCrashes(phoneSourceContext);
   });

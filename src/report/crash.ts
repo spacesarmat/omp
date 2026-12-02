@@ -8,7 +8,9 @@ import { APP_VERSION } from '../version';
 import type { SourceContext } from '../sources/types';
 
 const KEY = 'omp.crashQueue';
+const RECENT = 'omp.crashRecent';
 const MAX_QUEUE = 20;
+const MAX_RECENT = 10;
 const HOUR = 60 * 60 * 1000;
 
 export type CrashReport = {
@@ -79,6 +81,13 @@ function readQueue(): CrashReport[] {
   return raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
 }
 
+/** Bounded local history that survives a successful upload, so the on-device export always has the last reports. */
+function pushRecent(report: CrashReport): void {
+  const raw = loadJson<unknown>(RECENT, [], Array.isArray);
+  const list = (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  saveJson(RECENT, list.concat([report]).slice(-MAX_RECENT));
+}
+
 export function queueCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }, now = Date.now()): CrashReport | null {
   if (settings.value.diagnostics === false) return null;
   const report = buildCrash(part);
@@ -87,6 +96,7 @@ export function queueCrash(part: { kind: string; message: string; stack?: string
   seen.set(report.fingerprint, now);
   const next = readQueue().concat([report]).slice(-MAX_QUEUE);
   saveJson(KEY, next);
+  pushRecent(report);
   return report;
 }
 
@@ -164,4 +174,54 @@ export function sendManualReport(ctx: () => SourceContext, platform: string, com
   const report = queueCrash({ kind: 'manual', message: comment || 'user report', comment, screenshot, platform }, Date.now());
   if (!report) return Promise.resolve(false);
   return flushCrashes(ctx);
+}
+
+/** Queued (not yet delivered) crash reports, oldest first. Lets the device surface the full report, not just ring lines. */
+export function queuedCrashReports(): CrashReport[] {
+  return readQueue();
+}
+
+/** Local history that survives a successful upload — the device export uses this so online reports are never lost. */
+export function recentCrashReports(): CrashReport[] {
+  const raw = loadJson<unknown>(RECENT, [], Array.isArray);
+  return (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+}
+
+/** Clears both the upload queue and the export history (and the dedup cache), used by the Log screen's Clear action. */
+export function clearCrashReports(): void {
+  saveJson(KEY, []);
+  saveJson(RECENT, []);
+  seen.clear();
+}
+
+/** A single report as readable text: header + message + full (multiline) stack + crumbs + a bounded log tail. */
+export function formatCrashReport(r: CrashReport): string {
+  const lines = [
+    '# ' + r.kind + ' @ ' + r.at + ' · v' + r.version + ' · ' + r.platform + ' · ' + r.fingerprint,
+    r.message || '(no message)',
+  ];
+  if (r.stack) lines.push(r.stack);
+  if (r.crumbs && r.crumbs.length) lines.push('crumbs: ' + r.crumbs.join(' | '));
+  if (r.logs) lines.push('--- last logs ---', r.logs.split('\n').slice(-120).join('\n'));
+  return lines.join('\n');
+}
+
+/**
+ * Splits the native crash-queue.txt (blocks of "<kind>\n<body>" separated by "---") into one report per block.
+ * Prevents a later block (e.g. an ANR after a crash) from being dropped by buildCrash's first-40-lines cap.
+ */
+export function ingestNativeQueue(text: string, platform: string): number {
+  if (!text) return 0;
+  const blocks = String(text).split(/\n---\n?/);
+  let queued = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i].trim();
+    if (!block) continue;
+    const nl = block.indexOf('\n');
+    const kind = (nl < 0 ? block : block.slice(0, nl)).trim() || 'native';
+    const body = nl < 0 ? '' : block.slice(nl + 1);
+    const firstLine = (body.split('\n')[0] || '').trim();
+    if (queueCrash({ kind, message: firstLine || kind, stack: body, platform })) queued++;
+  }
+  return queued;
 }

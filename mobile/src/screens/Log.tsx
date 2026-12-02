@@ -22,6 +22,20 @@ import {
   type LogEntry,
   type LogInfo,
 } from '../../../src/lib/log';
+import { recentCrashReports, formatCrashReport, clearCrashReports } from '../../../src/report/crash';
+
+/** The full crash/ANR reports kept locally (multi-line), appended to the ring-log export so a user's
+ *  report matches what reaches the admin dashboard instead of only the 300-char ring lines. Uses the
+ *  history (survives upload), not the pending queue. */
+function crashSection(max = 3): string {
+  try {
+    const list = recentCrashReports().slice(-max);
+    if (!list.length) return '';
+    return '\n\n=== CRASH REPORTS ===\n' + list.map(formatCrashReport).join('\n');
+  } catch {
+    return '';
+  }
+}
 
 export type LogFilter = 'all' | 'errors' | 'monitor';
 
@@ -73,7 +87,7 @@ export async function reportToGithub(): Promise<void> {
   const info = await deviceInfo();
   let copied = true;
   try {
-    await actions.copyText(formatLog(info));
+    await actions.copyText(formatLog(info) + crashSection());
   } catch {
     copied = false;
   }
@@ -84,7 +98,7 @@ export async function reportToGithub(): Promise<void> {
 export async function shareLog(): Promise<void> {
   const info = await deviceInfo();
   try {
-    await actions.shareText({ name: t('log.fileName', { date: logDate(Date.now()) }), text: formatLog(info), title: t('log.share') });
+    await actions.shareText({ name: t('log.fileName', { date: logDate(Date.now()) }), text: formatLog(info) + crashSection(), title: t('log.share') });
   } catch (e) {
     showToast(e && typeof (e as Error).message === 'string' ? (e as Error).message : t('log.shareFailed'));
   }
@@ -93,6 +107,7 @@ export async function shareLog(): Promise<void> {
 export async function clearWithConfirm(): Promise<void> {
   if (!(await actions.confirm(t('tvSettings.clearLogAsk')))) return;
   clearLog();
+  clearCrashReports();
   showToast(t('log.cleared'));
 }
 
