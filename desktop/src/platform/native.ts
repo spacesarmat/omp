@@ -29,8 +29,8 @@ function secretsStorage(): SecretStorage {
   };
 }
 
-function localInfo(handle: ServerHandle, installed: boolean): LocalServerInfo {
-  return {
+function localInfo(handle: ServerHandle, installed: boolean, platformPin?: string): LocalServerInfo {
+  const info: LocalServerInfo = {
     supported: true,
     running: handle.status === 'ready',
     binary: installed ? 'ready' : 'missing',
@@ -38,6 +38,11 @@ function localInfo(handle: ServerHandle, installed: boolean): LocalServerInfo {
     ip: '127.0.0.1',
     error: handle.error,
   };
+  // The literal above is the Windows pin and the anchor the TorrServer bump rewrites, and it is what a
+  // build without the Rust side (browser preview, tests) can know. On a real desktop the Rust side
+  // reports the asset of this exact target, and macOS and Linux are pinned separately.
+  if (platformPin) info.pinVersion = platformPin;
+  return info;
 }
 
 export function createDesktopNative(bridge: DesktopBridge = createBridge()): DesktopNative {
@@ -57,6 +62,44 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     get: async (key) => ({ value: storage.getItem(`omp.desktop.secret.${key}`) }),
     set: async (key, value) => void storage.setItem(`omp.desktop.secret.${key}`, value),
     delete: async (key) => void storage.removeItem(`omp.desktop.secret.${key}`),
+  });
+
+  let platformPin: string | undefined;
+  let pinSettled = false;
+  // Asked for by the read path only, so the adapter constructor keeps making no bridge calls of its
+  // own. Once resolved it is cached, and the mutating calls below use the cached value without waiting.
+  const requestPin = (): Promise<string | undefined> => {
+    if (pinSettled) return Promise.resolve(platformPin);
+    return bridge.invoke<string>('server_pin_version').then(
+      (value) => {
+        if (typeof value === 'string' && value) {
+          platformPin = value;
+          pinSettled = true;
+        }
+        return platformPin;
+      },
+      () => {
+        // No Rust side in the browser preview and in tests: the literal in localInfo stays.
+        return platformPin;
+      },
+    );
+  };
+
+  // The read path waits for the pin only briefly: if the bridge never answers, server state
+  // reconciliation must not stall behind optional metadata, and the cache stays unsettled so a later
+  // read can try again.
+  const waitPin = (): Promise<string | undefined> => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 250);
+    void requestPin().then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      },
+    );
   });
 
   const core: Record<string, unknown> = {
@@ -96,15 +139,20 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     rpcSetEnabled: async () => null,
     rpcInfo: async () => null,
     localServerInfo: async () => {
-      const [handle, installed] = await Promise.all([
+      const [handle, installed, pin] = await Promise.all([
         serverApi.serverStatus(),
         bridge.invoke<boolean>('server_binary_installed'),
+        waitPin(),
       ]);
-      return localInfo(handle, installed);
+      return localInfo(handle, installed, pin);
     },
     startLocalServer: async () => {
+      // No await for the pin here: this call has already changed the process state, and waiting for
+      // optional metadata would let a concurrent stop publish first and would leave the caller with
+      // neither a result nor a state event if the lookup never settled.
       const handle = await serverApi.serverStart({ mode: 'embedded', origin: EMBEDDED_SERVER_ORIGIN });
-      const info = localInfo(handle, true);
+      const info = localInfo(handle, true, platformPin);
+      void requestPin();
       emit(info.running, info.error);
       return info;
     },
@@ -115,7 +163,8 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     downloadLocalServer: async (onProgress: (progress: LocalDownloadProgress) => void) => {
       onProgress({ phase: 'verify' });
       const handle = await serverApi.serverUpdate();
-      const info = localInfo(handle, true);
+      const info = localInfo(handle, true, platformPin);
+      void requestPin();
       emit(info.running, info.error);
       return info;
     },

@@ -2,6 +2,10 @@
 
 <!-- Markers [phone] [tv] [lg] [atv] [tech]: see docs/changelog-markers.md. [tech] bullets are technical or admin-only and never reach users. -->
 
+## Не выпущено
+
+- Desktop: на macOS и Linux в экране локального сервера показывается версия TorrServer этой платформы, а не Windows. Платформы запинены разными сборками, и раньше приложение всегда писало версию для Windows
+
 ## 0.30.5-beta.3
 
 - Встроенный TorrServer обновлён до MatriX.152

@@ -183,6 +183,13 @@ describe('torrserver-lib', () => {
     expect(readRustPin(readFileSync('desktop/src-tauri/src/platform.rs', 'utf8')).tag).toBe(
       parseVersionFile(readFileSync('torrserver.version', 'utf8')),
     );
+    // The desktop TS literal is rewritten by the bump and now only serves as the fallback, so the
+    // anchor must survive any refactor of localInfo.
+    const nativeTs = readFileSync('desktop/src/platform/native.ts', 'utf8');
+    const literal = nativeTs.match(/pinVersion: '(MatriX\.[0-9.]+)'/);
+    expect(literal).toBeTruthy();
+    expect(() => patchPinLiteral(nativeTs, literal?.[1] || '', 'MatriX.999')).not.toThrow();
+    expect(patchPinLiteral(nativeTs, literal?.[1] || '', 'MatriX.999')).toContain("pinVersion: 'MatriX.999'");
   });
 
   it('flattens a release body onto hyphens', () => {

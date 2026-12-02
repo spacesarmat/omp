@@ -133,6 +133,16 @@ pub async fn native_http_clear_cookies(
 }
 
 #[tauri::command]
+pub async fn server_pin_version() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let target = platform::current()?;
+        Ok(platform::asset_for(target).map_err(|error| error.to_string())?.version)
+    })
+    .await
+    .map_err(|error| format!("pin version worker failed: {error}"))?
+}
+
+#[tauri::command]
 pub async fn server_binary_installed() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let target = platform::current()?;
