@@ -97,8 +97,8 @@ export function ComponentUpdateDialog() {
       <FocusGroup key={key || 'component'} focusKey="COMPONENT-UPDATE" className="dialog update-dialog" boundary autoFocus>
         <div class="dialog-title">{title}</div>
         <div>{line}</div>
-        {!installable && <div class="muted">{t('componentUpdate.qrNote')}</div>}
-        {!installable && (
+        {!installable && offer.releaseUrl && <div class="muted">{t('componentUpdate.qrNote')}</div>}
+        {!installable && offer.releaseUrl && (
           <div class="row">
             <Qr text={offer.releaseUrl} size={220} />
           </div>

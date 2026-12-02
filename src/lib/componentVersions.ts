@@ -196,10 +196,11 @@ export interface ComponentOffer {
   kind: 'player' | 'torrserver';
   installed: string;
   latest: string;
-  releaseUrl: string;
+  /** Release page of [latest]. Absent for the embedded TorrServer: nothing there can be installed by the app. */
+  releaseUrl?: string;
   /** Present when Update can hand this APK to the system installer. */
   apk?: { url: string; sha256: string; packageName?: string };
-  /** Embedded TorrServer, and the pin is exactly [latest]: the existing downloader can install it. */
+  /** Embedded TorrServer: [latest] is OMP's pin and the existing downloader installs it. */
   installEmbedded?: boolean;
   mobileData?: boolean;
 }
@@ -229,20 +230,22 @@ export function decideOffers(input: {
   const torrRel = parseTorrRelease(input.torrRelease);
   const reading = input.torr;
   const installedTorr = reading ? torrServerVersion(reading.version) : null;
-  if (torrRel && reading && installedTorr && isOlder(installedTorr, torrRel.tag, true) && input.skipped.torrserver !== torrRel.tag) {
-    if (!(reading.source === 'embedded' && reading.embeddedOutdated)) {
+  if (reading && installedTorr) {
+    if (reading.source === 'embedded') {
+      // OMP installs the pinned binary itself, so an embedded offer is the pin and never the GitHub page.
       const pin = reading.pin ? torrServerVersion(reading.pin) : null;
-      const offer: ComponentOffer = {
-        kind: 'torrserver',
-        installed: installedTorr,
-        latest: torrRel.tag,
-        releaseUrl: torrRel.releaseUrl,
-      };
-      if (reading.source === 'embedded' && pin && compareTorr(pin, torrRel.tag) === 0 && isOlder(installedTorr, pin, true)) {
-        offer.installEmbedded = true;
+      if (pin && isOlder(installedTorr, pin, true) && !reading.embeddedOutdated && input.skipped.torrserver !== pin) {
+        const offer: ComponentOffer = {
+          kind: 'torrserver',
+          installed: installedTorr,
+          latest: pin,
+          installEmbedded: true,
+        };
         if (reading.mobileData) offer.mobileData = true;
+        out.push(offer);
       }
-      out.push(offer);
+    } else if (torrRel && isOlder(installedTorr, torrRel.tag, true) && input.skipped.torrserver !== torrRel.tag) {
+      out.push({ kind: 'torrserver', installed: installedTorr, latest: torrRel.tag, releaseUrl: torrRel.releaseUrl });
     }
   }
   return out;

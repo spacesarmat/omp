@@ -41,7 +41,7 @@ export function ComponentUpdateSheet({ offer }: { offer: ComponentOffer }) {
         await installLocalUpdate((p) => {
           if (typeof p.percent === 'number') setPct(Math.max(0, Math.min(100, Math.round(p.percent))));
         });
-      } else {
+      } else if (offer.releaseUrl) {
         window.open(offer.releaseUrl, '_system');
       }
       dismissComponent();

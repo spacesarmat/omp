@@ -102,7 +102,7 @@ describe('component versions', () => {
     expect(skipped).toEqual([]);
   });
 
-  it('lets the pin sheet own an outdated embedded binary, and installs when the pin is the latest', () => {
+  it('installs the pinned embedded TorrServer in-app and never sends it to GitHub', () => {
     expect(decideOffers({
       playerInstalled: null,
       playerRelease: null,
@@ -121,15 +121,50 @@ describe('component versions', () => {
     });
     expect(embedded[0].installEmbedded).toBe(true);
     expect(embedded[0].mobileData).toBe(true);
-    const ahead = decideOffers({
+    expect(embedded[0].latest).toBe('MatriX.150');
+    expect(embedded[0].releaseUrl).toBeUndefined();
+    // upstream is newer than the pin: the app cannot install that build, so there is nothing to offer
+    expect(decideOffers({
       playerInstalled: null,
       playerRelease: null,
       torr: { version: 'MatriX.150', source: 'embedded', pin: 'MatriX.150' },
       torrRelease: { tag_name: 'MatriX.151' },
       abi: null,
       skipped: {},
+    })).toEqual([]);
+    // the pinned binary is on disk but the server still runs the older one: offer the pin, no release page
+    const stale = decideOffers({
+      playerInstalled: null,
+      playerRelease: null,
+      torr: { version: 'MatriX.150', source: 'embedded', pin: 'MatriX.151' },
+      torrRelease: null,
+      abi: null,
+      skipped: {},
     });
-    expect(ahead[0].installEmbedded).toBeUndefined();
-    expect(ahead[0].releaseUrl).toContain('MatriX.151');
+    expect(stale.map((o) => o.kind)).toEqual(['torrserver']);
+    expect(stale[0].installEmbedded).toBe(true);
+    expect(stale[0].latest).toBe('MatriX.151');
+    expect(stale[0].releaseUrl).toBeUndefined();
+    expect(decideOffers({
+      playerInstalled: null,
+      playerRelease: null,
+      torr: { version: 'MatriX.150', source: 'embedded', pin: 'MatriX.151' },
+      torrRelease: null,
+      abi: null,
+      skipped: { torrserver: 'MatriX.151' },
+    })).toEqual([]);
+  });
+
+  it('keeps the release page for a TorrServer the app does not own', () => {
+    const remote = decideOffers({
+      playerInstalled: null,
+      playerRelease: null,
+      torr: { version: 'MatriX.150', source: 'remote' },
+      torrRelease: { tag_name: 'MatriX.151' },
+      abi: null,
+      skipped: {},
+    });
+    expect(remote[0].installEmbedded).toBeUndefined();
+    expect(remote[0].releaseUrl).toContain('MatriX.151');
   });
 });

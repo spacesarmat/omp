@@ -5,6 +5,7 @@ import { loadJson, saveJson, isObject } from '../../../src/store/storage';
 import { addServer, setActiveServer, activeServer } from '../../../src/store/servers';
 import { TorrServerClient } from '../../../src/api/torrserver';
 import { errorMessage } from '../../../src/api/http';
+import { isOlder } from '../../../src/lib/componentVersions';
 import { log } from '../../../src/lib/log';
 import { t, fmtNumber, fmtSize } from '../../../src/i18n';
 import { ru } from '../../../src/i18n/ru';
@@ -295,6 +296,16 @@ export function skipLocalPin(pin: string): void {
 export async function installLocalUpdate(onProgress: (p: LocalDownloadProgress) => void = () => {}): Promise<void> {
   const info = await deps.native.localServerInfo();
   if (!info.supported) throw new Error(t('localServer.unsupported'));
+  if (info.binary === 'ready') {
+    // The pinned binary is already on disk: a server still running an older version only needs a restart.
+    localUpdatePrompt.value = null;
+    if (info.running && isOlder(info.version || null, info.pinVersion || TORRSERVER_VERSION, true)) {
+      await deps.native.stopLocalServer();
+      await deps.native.startLocalServer();
+    }
+    await refreshLocalServer();
+    return;
+  }
   if (info.binary !== 'outdated' && info.binary !== 'missing') {
     localUpdatePrompt.value = null;
     return;

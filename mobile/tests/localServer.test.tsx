@@ -346,6 +346,25 @@ describe('local server store', () => {
     expect(localUpdatePrompt.value).toBeNull();
   });
 
+  it('installLocalUpdate restarts a ready binary the running server has not applied', async () => {
+    const f = fakeNative({
+      info: { supported: true, running: true, binary: 'ready', pinVersion: 'MatriX.146', version: 'MatriX.145.1' },
+    });
+    setLocalServerDeps({ native: f.native as any });
+    await installLocalUpdate();
+    expect(f.calls).toEqual(['info', 'stop', 'start', 'info']);
+  });
+
+  it('installLocalUpdate leaves a ready binary that already runs the pin', async () => {
+    const f = fakeNative({
+      info: { supported: true, running: true, binary: 'ready', pinVersion: 'MatriX.146', version: 'MatriX.146' },
+    });
+    setLocalServerDeps({ native: f.native as any });
+    await installLocalUpdate();
+    expect(f.calls).toEqual(['info', 'info']);
+    expect(localUpdatePrompt.value).toBeNull();
+  });
+
   it('installLocalUpdate starts after download when autostart is on and the server was stopped', async () => {
     setAutostart(true);
     const f = withBinary('outdated', false);

@@ -4,6 +4,11 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [phone] The built-in TorrServer updates inside the app: it offers the build the app can install itself and no longer sends you to a GitHub release page
+- [phone] When the wanted build is already downloaded but the server still runs the old one, "Update" restarts the server so it picks that build up
+
 ## 0.30.5-beta.4
 
 - [phone] A manual problem report now attaches a screenshot of the current screen, so what the user saw becomes visible. The picture is sent only together with enabled diagnostics
