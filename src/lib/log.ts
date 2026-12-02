@@ -16,8 +16,6 @@ export const LOG_TEXT_MAX = 300;
 export const LOG_KEY = 'tsp.log';
 /** A repeat of the same level+area+text inside this window folds into the earlier entry and bumps its counter. */
 export const LOG_AGG_MS = 5 * 60 * 1000;
-/** How far back from the newest entry the fold looks. */
-export const LOG_AGG_LOOK = 60;
 /** The counter stops here; the entry still gets its time updated. */
 export const LOG_N_MAX = 9999;
 const SALT_KEY = 'tsp.logTag';
@@ -205,12 +203,18 @@ function sameEntry(p: LogEntry, e: LogEntry): boolean {
  * count is one occurrence), the first time stays, the last one moves forward. False when [e] has to
  * become its own line.
  */
-function foldInto(list: LogEntry[], e: LogEntry, look: number, windowMs: number): boolean {
+function foldInto(list: LogEntry[], e: LogEntry, windowMs: number): boolean {
   const end = e.u && e.u > e.t ? e.u : e.t;
-  for (let i = list.length - 1; i >= 0 && i >= list.length - look; i--) {
+  const cutoff = e.t - windowMs;
+  // the list is chronological, so the scan stops where the window starts: a busy ring can repeat the
+  // same failure hundreds of rows apart and those repeats still belong to one line
+  for (let i = list.length - 1; i >= 0; i--) {
     const p = list[i];
+    if ((p.u || p.t) < cutoff) break;
     if (!sameEntry(p, e)) continue;
-    if (end - (p.u || p.t) > windowMs) return false;
+    // the gap is measured to the START of the incoming run: a run that itself lasts longer than the
+    // window is still continuous with what came before it and must not stay a second row
+    if (e.t - (p.u || p.t) > windowMs) return false;
     p.n = Math.min(LOG_N_MAX, (p.n || 1) + (e.n || 1));
     if (end > (p.u || p.t)) p.u = end;
     if (e.t < p.t) p.t = e.t;
@@ -219,11 +223,44 @@ function foldInto(list: LogEntry[], e: LogEntry, look: number, windowMs: number)
   return false;
 }
 
+/**
+ * A row whose time sits strictly inside the run of another row of the same event is a stale fragment of
+ * it: one page already folded that occurrence into the earlier row while the other page still carries
+ * it on its own. Keeping both would count one failure twice, so the fragment goes out.
+ */
+function dropFragments(list: LogEntry[]): LogEntry[] {
+  const runs: { [k: string]: LogEntry[] } = {};
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e.u || e.u <= e.t) continue;
+    const k = e.l + '|' + e.a + '|' + e.x;
+    if (!runs[k]) runs[k] = [];
+    runs[k].push(e);
+  }
+  const out: LogEntry[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    const group = runs[e.l + '|' + e.a + '|' + e.x];
+    let stale = false;
+    if (group) {
+      for (let j = 0; j < group.length; j++) {
+        const r = group[j];
+        if (r !== e && r.u !== undefined && e.t > r.t && e.t <= r.u) {
+          stale = true;
+          break;
+        }
+      }
+    }
+    if (!stale) out.push(e);
+  }
+  return out;
+}
+
 /** Folds a chronological list and trims it to the ring. */
 function foldList(list: LogEntry[]): LogEntry[] {
   const out: LogEntry[] = [];
   for (let i = 0; i < list.length; i++) {
-    if (!foldInto(out, list[i], LOG_AGG_LOOK, LOG_AGG_MS)) out.push(list[i]);
+    if (!foldInto(out, list[i], LOG_AGG_MS)) out.push(list[i]);
   }
   return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out;
 }
@@ -252,7 +289,7 @@ export function mergeEntries(a: LogEntry[], b: LogEntry[]): LogEntry[] {
     all.push({ e, i: all.length });
   });
   all.sort((p, q) => p.e.t - q.e.t || p.i - q.i);
-  return foldList(all.map((p) => p.e));
+  return foldList(dropFragments(all.map((p) => p.e)));
 }
 
 let entries: LogEntry[] = sanitizeLog(loadJson<unknown>(LOG_KEY, [], Array.isArray));
@@ -286,7 +323,7 @@ export function log(level: LogLevel, area: LogArea, text: string): void {
     const now = Date.now();
     const entry: LogEntry = { t: now, l: level, a: area, x };
     // a failure repeating every poll folds into one counted line instead of flooding the buffer
-    if (foldInto(entries, entry, LOG_AGG_LOOK, LOG_AGG_MS)) {
+    if (foldInto(entries, entry, LOG_AGG_MS)) {
       logVersion.value = logVersion.value + 1;
       scheduleSave();
       return;
@@ -392,6 +429,20 @@ export function lastSeen(e: LogEntry): number {
   return e.u && e.u > e.t ? e.u : e.t;
 }
 
+/**
+ * The [n] freshest entries, newest first. A folded row keeps the place of its first occurrence in the
+ * ring, so cutting by position would drop exactly the failure that is still going on.
+ */
+export function recentEntries(list: LogEntry[], n: number): LogEntry[] {
+  const pairs: { e: LogEntry; i: number }[] = [];
+  for (let i = 0; i < list.length; i++) pairs.push({ e: list[i], i });
+  pairs.sort((a, b) => lastSeen(a.e) - lastSeen(b.e) || a.i - b.i);
+  const tail = pairs.slice(pairs.length > n ? pairs.length - n : 0);
+  const out: LogEntry[] = [];
+  for (let i = tail.length - 1; i >= 0; i--) out.push(tail[i].e);
+  return out;
+}
+
 function entryLine(e: LogEntry): string {
   return logDate(e.t) + ' ' + logTime(e.t) + ' ' + levelLabel(e.l) + ' ' + areaLabel(e.a) + ': ' + e.x + repeatSuffix(e);
 }
@@ -431,15 +482,7 @@ export const logNotCopiedNote = () => t('log.notCopied');
 /** New-issue URL: title, body with the device and the last error lines when they fit (else a note). */
 export function githubIssueUrl(info: LogInfo, copied = true, list?: LogEntry[]): string {
   const src = list || entries;
-  // "the last errors" by when they last happened: a failure that keeps repeating holds its first row's
-  // place in the ring, and by position alone it would drop out of the report while still going on
-  const errs: { e: LogEntry; i: number }[] = [];
-  for (let i = 0; i < src.length; i++) {
-    if (src[i].l === 'error') errs.push({ e: src[i], i });
-  }
-  errs.sort((a, b) => lastSeen(a.e) - lastSeen(b.e) || a.i - b.i);
-  // oldest-first by last occurrence: the trimming loop below drops from the front, keeping the freshest
-  const errors = errs.slice(errs.length > ISSUE_LINES ? errs.length - ISSUE_LINES : 0).map((p) => p.e);
+  const errors = recentEntries(src.filter((e) => e.l === 'error'), ISSUE_LINES).reverse();
   const head = infoLines(info).map((l) => '- ' + l).join('\n') + '\n\n**' + t('log.issueWhat') + '**\n' + t('log.issueDescribe') + '\n';
   const prefix = ISSUE_URL + '?title=' + encodeURIComponent(t('log.issueTitle', { version: info.version })) + '&body=';
   for (let n = errors.length; n >= 0; n--) {

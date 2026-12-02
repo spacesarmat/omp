@@ -56,6 +56,20 @@ describe('crash report contract', () => {
     expect(new URLSearchParams(crashBody(small, true)).toString().length).toBeLessThanOrEqual(262144);
   });
 
+  it('keeps the failure that was still going when the crash happened', async () => {
+    const { log, clearLog } = await import('../../src/lib/log');
+    clearLog();
+    for (let i = 0; i < 60; i++) log('info', 'app', 'фон ' + i + ' ' + 'х'.repeat(200));
+    log('error', 'server', 'падает до сих пор');
+    for (let i = 0; i < 380; i++) log('info', 'app', 'позже ' + i + ' ' + 'х'.repeat(200));
+    log('error', 'server', 'падает до сих пор');
+    const r = buildCrash({ kind: 'window', message: 'boom', stack: 'at x (a.js:1:1)', platform: 'phone' });
+    // the block is longer than the cap: the folded row sits near the front of the ring but is the
+    // freshest by its last occurrence, so it has to survive the cut
+    expect(r.logs).toContain('падает до сих пор (x2)');
+    expect(r.logs).not.toContain('фон 0 ');
+  });
+
   it('keeps the newest log lines when the block is trimmed', async () => {
     // the ring holds hours of failures; the point of a report is what happened last
     const { log, clearLog } = await import('../../src/lib/log');

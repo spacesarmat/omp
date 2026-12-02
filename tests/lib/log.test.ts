@@ -116,6 +116,28 @@ describe('ring buffer and storage', () => {
     expect(groups.length).toBe(1);
     expect(groups[0].n).toBe(5);
     expect(groups[0].u).toBe(base + 240000);
+    // a run longer than the window still continues the earlier one: the gap is measured to its start
+    const long = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 2, u: base + 60000 }],
+      [{ t: base + 120000, l: 'warn', a: 'server', x: 'a', n: 9, u: base + 600000 }],
+    );
+    expect(long.length).toBe(1);
+    expect(long[0].n).toBe(11);
+    expect(long[0].u).toBe(base + 600000);
+    // an occurrence one page still carries on its own, inside the run the other page already folded
+    const stale = mergeEntries(
+      [{ t: base, l: 'warn', a: 'server', x: 'a', n: 3, u: base + 180000 }],
+      [{ t: base + 60000, l: 'warn', a: 'server', x: 'a' }],
+    );
+    expect(stale.length).toBe(1);
+    expect(stale[0].n).toBe(3);
+    // outside the window the same text starts its own run again
+    expect(
+      mergeEntries(
+        [{ t: base, l: 'warn', a: 'server', x: 'a' }],
+        [{ t: base + LOG_AGG_MS + 60000, l: 'warn', a: 'server', x: 'a' }],
+      ).length,
+    ).toBe(2);
   });
   it('does not count a saved snapshot as a new occurrence', () => {
     vi.useFakeTimers();

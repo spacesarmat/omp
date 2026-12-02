@@ -1,7 +1,7 @@
 // Crash reports: last log lines, breadcrumbs, offline queue. Secrets are scrubbed before they are stored.
 import { billingPost } from '../billing/client';
 import { withDeviceToken } from '../billing/tokens';
-import { logEntries, reportLine, scrub } from '../lib/log';
+import { logEntries, recentEntries, reportLine, scrub } from '../lib/log';
 import { loadJson, saveJson, isObject } from '../store/storage';
 import { settings } from '../store/settings';
 import { APP_VERSION } from '../version';
@@ -107,9 +107,10 @@ function tail(text: string, take: number): string {
 export function buildCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }): CrashReport {
   const message = scrub(part.message || '').slice(0, 500);
   const stack = scrubStack(part.stack || '');
-  // the newest lines are the point of a crash report, so the cap keeps the tail of the block, not its head
-  const logLines = logEntries()
-    .slice(-500)
+  // the newest lines are the point of a crash report: a folded row keeps the place of its first
+  // occurrence in the ring, so the cut and the cap both go by when the event last happened
+  const logLines = recentEntries(logEntries(), 500)
+    .reverse()
     .map(reportLine);
   let logs = '';
   for (let i = logLines.length - 1; i >= 0; i--) {

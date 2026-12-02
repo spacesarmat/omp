@@ -43,6 +43,23 @@ describe('TV Settings: brief log', () => {
     expect(lines[19]).toContain('сбой 5');
     expect(logEntries().length).toBe(25);
   });
+  it('keeps an error that is still repeating inside the last 20 rows', () => {
+    clearLog();
+    vi.useFakeTimers();
+    log('error', 'search', 'источник молчит');
+    for (let i = 0; i < 21; i++) {
+      vi.advanceTimersByTime(1000);
+      log('info', 'app', 'событие ' + i);
+    }
+    vi.advanceTimersByTime(1000);
+    log('error', 'search', 'источник молчит');
+    vi.useRealTimers();
+    const host = mount();
+    const lines = Array.from(host.querySelectorAll('.log-line')).map((n) => n.textContent!);
+    expect(lines.length).toBe(20);
+    // by ring position this row sits at the front and is cut off; by last occurrence it is the freshest
+    expect(lines[0]).toContain('источник молчит (x2)');
+  });
   it('shows a folded repeat with its counter', () => {
     clearLog();
     log('error', 'search', 'источник молчит');
