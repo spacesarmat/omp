@@ -1,14 +1,16 @@
 {
-  "version": "0.30.5-beta.2",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.2/OMP-0.30.5-beta.2-webOS.ipk",
-  "ipkHash": "1c04f074c7b8d6c0c5a965aa2bed882b7d5523927022b7689c92d5865a36ecfa",
-  "ipkSize": 1260090,
+  "version": "0.30.5-beta.3",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.3/OMP-0.30.5-beta.3-webOS.ipk",
+  "ipkHash": "ec4037f6ecdd27abd0b1030cd6b032a131611391146a5feba24689d008fde610",
+  "ipkSize": 1252542,
   "notes": [
-    "Исправления и улучшения"
+    "Встроенный TorrServer обновлён до MatriX.152"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.2",
-  "notesTv": [],
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.3",
+  "notesTv": [
+    "Встроенный TorrServer обновлён до MatriX.152"
+  ],
   "notesPhone": [
-    "Рекламная карточка на телефоне больше не роняет приложение: звёзды рейтинга рисует наш элемент, а не разметка рекламы, где звёзды нельзя поместить в экран"
+    "Встроенный TorrServer обновлён до MatriX.152"
   ]
 }
