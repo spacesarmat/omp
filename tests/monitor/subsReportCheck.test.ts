@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { checkSubscription, type SearchFn } from '../../src/monitor/check';
-import { addSubscription } from '../../src/monitor/subs';
+import { addSubscription, FOUND_KEY } from '../../src/monitor/subs';
 import { setSubsReportSender } from '../../src/monitor/subsReport';
 import type { Subscription } from '../../src/monitor/types';
 import type { SearchAllOptions, SearchHandle } from '../../src/sources/search';
@@ -77,5 +77,33 @@ describe('a subscription check reports its new finds', () => {
     await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [res('Дюна 2160p', { hash: H })] }), now: 1001 });
     const out = await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [res('Дюна 2160p', { hash: H }), res('Дюна IMAX', { hash: H2 })] }), now: 1002 });
     expect(out.findings.length).toBe(1);
+  });
+
+  it('a find that did not reach the store is not reported to billing', async () => {
+    setSubsReportSender((_c, body) => {
+      posts.push(body);
+      return Promise.resolve({ status: 200 });
+    });
+    const s = sub({ notifyTelegram: true });
+    const old = res('Дюна 2160p', { hash: H });
+    await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [old] }), now: 1001 });
+    const fresh = res('Дюна IMAX', { hash: H2 });
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === FOUND_KEY) throw new Error('quota exceeded');
+      return real.call(this, k, v);
+    };
+    let refused: Awaited<ReturnType<typeof checkSubscription>>;
+    try {
+      refused = await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [old, fresh] }), now: 1002 });
+    } finally {
+      Storage.prototype.setItem = real;
+    }
+    expect(refused.lost!.map((f) => f.result.Title)).toEqual(['Дюна IMAX']);
+    // billing never hears about it: a claimed row nobody can see would be lost for good
+    expect(posts.length).toBe(0);
+    // with the store writable again the next check reports it for real
+    await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [old, fresh] }), now: 1003 });
+    expect(posts.length).toBe(1);
   });
 });

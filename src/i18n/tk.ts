@@ -1453,6 +1453,7 @@ export const tk: EnDict<typeof ru> = {
       pause: "Durnuň",
       resume: "Oýnamany gaýtadan başlat",
       held: "Abunalyk togtadyldy. Töleg başlamaz.",
+      checkError: "Barlagi tamamlanmady - täzeden synanyşyň",
       checks: "Barlaglar: {n}",
       openCard: "Karta",
       saveAsk: "Üýtgeşmeleri saklamak?",

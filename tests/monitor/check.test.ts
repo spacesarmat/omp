@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { checkSubscriptions, checkSubscription, type SearchFn } from '../../src/monitor/check';
 import { bestRelease } from '../../src/monitor/bestRelease';
-import { addSubscription, bestRank, hasBestRank, findingsOf, loadFound, removeSubscription, seenKeys, unseenCount, updateSubscription } from '../../src/monitor/subs';
+import { addSubscription, bestRank, FOUND_KEY, hasBestRank, findingsOf, loadFound, removeSubscription, seenKeys, unseenCount, updateSubscription } from '../../src/monitor/subs';
 import { resultKeys } from '../../src/monitor/match';
 import type { Subscription } from '../../src/monitor/types';
 import type { SearchAllOptions, SearchHandle } from '../../src/sources/search';
@@ -88,6 +88,35 @@ describe('checkSubscription', () => {
     // nothing new the third time
     const third = await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 7000 });
     expect(third.findings).toEqual([]);
+    expect(findingsOf(sub.id)).toHaveLength(1);
+  });
+
+  it('a refused findings write leaves the release unseen and reports it lost', async () => {
+    const sub = newSub();
+    const calls: Call[] = [];
+    const pages: { [q: string]: SourceResult[] } = { Дюна: [res('Дюна 1080p', { hash: 'a'.repeat(40) })] };
+    await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 5000 }); // the first run: silent
+    pages['Дюна'] = pages['Дюна'].concat([res('Дюна Часть вторая 1080p', { hash: 'b'.repeat(40) })]);
+
+    // the store refuses the findings write (a full storage); the seen keys still save
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === FOUND_KEY) throw new Error('quota exceeded');
+      return real.call(this, k, v);
+    };
+    let refused: Awaited<ReturnType<typeof checkSubscription>>;
+    try {
+      refused = await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 6000 });
+    } finally {
+      Storage.prototype.setItem = real;
+    }
+    expect(refused.findings.map((f) => f.result.Title)).toEqual(['Дюна Часть вторая 1080p']);
+    expect(refused.lost!.map((f) => f.result.Title)).toEqual(['Дюна Часть вторая 1080p']);
+    expect(findingsOf(sub.id)).toEqual([]);
+    // not marked seen: the next check finds the release again and this time it lands
+    const later = await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 7000 });
+    expect(later.findings.map((f) => f.result.Title)).toEqual(['Дюна Часть вторая 1080p']);
+    expect(later.lost).toEqual([]);
     expect(findingsOf(sub.id)).toHaveLength(1);
   });
 

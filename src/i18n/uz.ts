@@ -1453,6 +1453,7 @@ export const uz: EnDict<typeof ru> = {
       pause: "To'xtatish",
       resume: "Qayta ijroni davom ettiring",
       held: "Obuna to'xtatildi. Tasdiqlash jarayoni boshlamaydi.",
+      checkError: "Tekshiruv tugamadi - qayta urinib ko'ring",
       checks: "Tekshiruvlar: {n}",
       openCard: "Karta",
       saveAsk: "O'zgartirishlarni saqlaysizmi?",

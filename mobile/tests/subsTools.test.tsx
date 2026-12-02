@@ -21,6 +21,7 @@ import { torrents } from '../../src/store/library';
 import { reloadSourcePrefs, resetHealth } from '../../src/sources/store';
 import { addFindings, addSubscription, findingsOf } from '../../src/monitor/subs';
 import { checkSubscription } from '../../src/monitor/check';
+import { checkCount } from '../src/monitor/subHold';
 import { checkingSubs, compareName, compareSubs, filterSubs, loadSubsSort, matchFindings, saveSubsSort, searchKey, sortFindings, sortSubs, SUBS_SORT_KEY, SUBS_SORTS } from '../src/monitor/subsView';
 import type { Finding, Subscription } from '../../src/monitor/types';
 import type { SourceResult } from '../../src/sources/types';
@@ -346,6 +347,58 @@ describe('«Проверить сейчас» for one subscription', () => {
     click(el.querySelector('[data-check-sub]'));
     await flush();
     expect(toast.value).toBe('Сайты не ответили - попробуйте позже');
+  });
+
+  it('a check that broke says that instead of blaming the sites, and is not counted as a check', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    checkMock.mockRejectedValueOnce(new Error('a source threw'));
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Проверка не завершилась - попробуй ещё раз');
+    expect(checkCount(s.id)).toBe(0);
+    // the button is free again
+    expect(checkingSubs.value).toEqual([]);
+    // offline: the device is blamed, not the sites, and the run is not counted either
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [], first: false, answered: [], failed: ['rutor'] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Нет интернета');
+    expect(checkCount(s.id)).toBe(0);
+    vi.restoreAllMocks();
+    // a run that reached the sites counts, even when it found nothing
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Новых раздач нет');
+    expect(checkCount(s.id)).toBe(1);
+  });
+
+  it('a run that answered counts and shows its result even if the network drops before it ends', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    const f = finding(s.id, 'n1', 'Дюна 2160p');
+    addFindings([f]); // like the real check: what it reports is what it stored
+    await mountSub(s.id);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [f], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Найдено новых: 1');
+    expect(checkCount(s.id)).toBe(1);
+  });
+
+  it('finds that never reached storage are a broken check, not a success', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    const f = finding(s.id, 'n1', 'Дюна 2160p');
+    // the run reports one find, the store refused the write (saveJson swallows it): checkSubscription says it is lost
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [f], lost: [f], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Проверка не завершилась - попробуй ещё раз');
+    expect(checkCount(s.id)).toBe(0);
+    expect(findingsOf(s.id)).toHaveLength(0);
   });
 });
 
