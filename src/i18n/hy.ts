@@ -1453,6 +1453,7 @@ export const hy: EnDict<typeof ru> = {
       pause: "Դադար",
       resume: "Վերսկսել նվագարկումը",
       held: "Բաժանորդագրությունը կասեցված է։ Հաստատման գործընթացը չի սկսվի։",
+      checkError: "Check did not finish - try again",
       checks: "Ստուգումներ: {n}",
       openCard: "Քարտ",
       saveAsk: "Փոխումները պահպանե՞լ",

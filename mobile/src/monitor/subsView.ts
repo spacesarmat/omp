@@ -179,13 +179,17 @@ export function checkSubNow(id: string): Promise<void> {
   const end = () => {
     checkingSubs.value = checkingSubs.value.filter((x) => x !== id);
   };
+  // the device itself has no network: blaming «сайты не ответили» would send the person to the wrong door
+  const offline = () => typeof navigator === 'object' && navigator.onLine === false;
   let run: Promise<void>;
   try {
     run = checkSubscription(phoneSourceContext(), sub).then((r) => {
       end();
-      rememberCheck(id, Date.now());
+      // a run with no network never reached a site: it does not count as a check of this subscription
+      if (!offline()) rememberCheck(id, Date.now());
       reloadMonitor();
-      if (!r.answered.length) showToast(t('news.noAnswerLater'));
+      if (offline()) showToast(t('common.offlineTitle'));
+      else if (!r.answered.length) showToast(t('news.noAnswerLater'));
       else if (r.first) showToast(t('news.subFirstCheck'));
       else showToast(r.findings.length ? t('monitor.foundNew', { n: r.findings.length }) : t('monitor.noNew'));
     });
@@ -194,6 +198,7 @@ export function checkSubNow(id: string): Promise<void> {
   }
   return run.catch(() => {
     end();
-    showToast(t('news.noAnswerLater'));
+    // the check itself broke (a source threw, storage refused the write): say that, not «sites silent»
+    showToast(offline() ? t('common.offlineTitle') : t('monitor.sub.checkError'));
   });
 }

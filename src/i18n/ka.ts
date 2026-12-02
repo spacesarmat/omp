@@ -1453,6 +1453,7 @@ export const ka: EnDict<typeof ru> = {
       pause: "პაუზა",
       resume: "გამოსახულების განახლება",
       held: "გამოწერა შეჩერებულია. ვერიფიკაციის პროცესი არ დაიწყება.",
+      checkError: "Check did not finish - try again",
       checks: "ჩეკები: {n}",
       openCard: "ბარათი",
       saveAsk: "ცვლილებების შენახვა?",
