@@ -38,7 +38,10 @@ export function crumb(text: string): void {
 }
 
 export function crashFingerprint(message: string, stack: string): string {
-  const src = (stack || message || '').split('\n').slice(0, 8).join('\n').replace(/:\d+:\d+/g, '').replace(/\d+/g, '#');
+  // Use the whole (already-capped) stack, not just the first 8 lines: two ANRs that share the context line and
+  // first frames but diverge deeper are distinct hangs and must not dedup into one. Digit/line normalization keeps
+  // genuinely identical crashes grouping.
+  const src = (stack || message || '').split('\n').slice(0, 40).join('\n').replace(/:\d+:\d+/g, '').replace(/\d+/g, '#');
   let h = 2166136261;
   for (let i = 0; i < src.length; i++) h = Math.imul(h ^ src.charCodeAt(i), 16777619);
   return (h >>> 0).toString(16);
