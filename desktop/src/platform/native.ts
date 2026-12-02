@@ -29,8 +29,8 @@ function secretsStorage(): SecretStorage {
   };
 }
 
-function localInfo(handle: ServerHandle, installed: boolean): LocalServerInfo {
-  return {
+function localInfo(handle: ServerHandle, installed: boolean, platformPin?: string): LocalServerInfo {
+  const info: LocalServerInfo = {
     supported: true,
     running: handle.status === 'ready',
     binary: installed ? 'ready' : 'missing',
@@ -38,6 +38,11 @@ function localInfo(handle: ServerHandle, installed: boolean): LocalServerInfo {
     ip: '127.0.0.1',
     error: handle.error,
   };
+  // The literal above is the Windows pin and the anchor the TorrServer bump rewrites, and it is what a
+  // build without the Rust side (browser preview, tests) can know. On a real desktop the Rust side
+  // reports the asset of this exact target, and macOS and Linux are pinned separately.
+  if (platformPin) info.pinVersion = platformPin;
+  return info;
 }
 
 export function createDesktopNative(bridge: DesktopBridge = createBridge()): DesktopNative {
@@ -58,6 +63,18 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     set: async (key, value) => void storage.setItem(`omp.desktop.secret.${key}`, value),
     delete: async (key) => void storage.removeItem(`omp.desktop.secret.${key}`),
   });
+
+  let platformPin: string | undefined;
+  const pinVersion = async (): Promise<string | undefined> => {
+    if (platformPin) return platformPin;
+    try {
+      const value = await bridge.invoke<string>('server_pin_version');
+      if (typeof value === 'string' && value) platformPin = value;
+    } catch {
+      // No Rust side in the browser preview and in tests: the literal in localInfo stays.
+    }
+    return platformPin;
+  };
 
   const core: Record<string, unknown> = {
     available: false,
@@ -96,15 +113,16 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     rpcSetEnabled: async () => null,
     rpcInfo: async () => null,
     localServerInfo: async () => {
-      const [handle, installed] = await Promise.all([
+      const [handle, installed, pin] = await Promise.all([
         serverApi.serverStatus(),
         bridge.invoke<boolean>('server_binary_installed'),
+        pinVersion(),
       ]);
-      return localInfo(handle, installed);
+      return localInfo(handle, installed, pin);
     },
     startLocalServer: async () => {
       const handle = await serverApi.serverStart({ mode: 'embedded', origin: EMBEDDED_SERVER_ORIGIN });
-      const info = localInfo(handle, true);
+      const info = localInfo(handle, true, await pinVersion());
       emit(info.running, info.error);
       return info;
     },
@@ -115,7 +133,7 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     downloadLocalServer: async (onProgress: (progress: LocalDownloadProgress) => void) => {
       onProgress({ phase: 'verify' });
       const handle = await serverApi.serverUpdate();
-      const info = localInfo(handle, true);
+      const info = localInfo(handle, true, await pinVersion());
       emit(info.running, info.error);
       return info;
     },

@@ -29,6 +29,7 @@ fn main() {
             commands::server_status,
             commands::server_update,
             commands::server_binary_installed,
+            commands::server_pin_version,
             commands::native_http,
             commands::native_http_clear_cookies,
             commands::player_open,

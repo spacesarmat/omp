@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- Desktop: on macOS and Linux the local server screen shows the TorrServer version of that platform instead of the Windows one. The platforms are pinned to different builds, and the app always reported the Windows version
+
 ## 0.30.5-beta.3
 
 - The built-in TorrServer is updated to MatriX.152

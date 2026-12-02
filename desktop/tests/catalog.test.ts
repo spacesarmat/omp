@@ -51,8 +51,13 @@ describe('desktop native catalog adapter', () => {
     await desktop.native.startLocalServer();
     await desktop.serverApi.serverStart({ mode: 'external', origin: 'https://example.com/settings?token=secret' });
 
-    expect(calls[0].args).toEqual({ request: { mode: 'embedded', origin: 'http://127.0.0.1:8090' } });
-    expect(calls[1].args).toEqual({ request: { mode: 'external', origin: 'https://example.com' } });
+    // Indexed assertions would break on every new bridge call, and the adapter now also asks the
+    // Rust side for the pin of this platform; the contract here is what server_start received.
+    const starts = calls.filter((c) => c.command === 'server_start').map((c) => c.args);
+    expect(starts).toEqual([
+      { request: { mode: 'embedded', origin: 'http://127.0.0.1:8090' } },
+      { request: { mode: 'external', origin: 'https://example.com' } },
+    ]);
   });
 
   it('returns native HTTP errors without exposing request secrets', async () => {
@@ -103,6 +108,28 @@ describe('desktop native catalog adapter', () => {
     }));
 
     await expect(desktop.native.localServerInfo()).resolves.toMatchObject({ running: false, binary: 'ready' });
+  });
+
+  it('reports the pin of this platform, not the Windows one', async () => {
+    // macOS and Linux pin a different TorrServer build than Windows, so the UI must show what the
+    // Rust side actually serves for the current target.
+    const desktop = createDesktopNative(createBridge(async (command) => {
+      if (command === 'server_status') return { mode: 'embedded', origin: 'http://127.0.0.1:8090', status: 'stopped' };
+      if (command === 'server_binary_installed') return true;
+      if (command === 'server_pin_version') return 'MatriX.150';
+      return {};
+    }));
+    await expect(desktop.native.localServerInfo()).resolves.toMatchObject({ pinVersion: 'MatriX.150' });
+  });
+
+  it('keeps the built-in pin when the Rust side is absent', async () => {
+    const desktop = createDesktopNative(createBridge(async (command) => {
+      if (command === 'server_status') return { mode: 'embedded', origin: 'http://127.0.0.1:8090', status: 'stopped' };
+      if (command === 'server_binary_installed') return false;
+      if (command === 'server_pin_version') throw new Error('not bound');
+      return {};
+    }));
+    await expect(desktop.native.localServerInfo()).resolves.toMatchObject({ pinVersion: 'MatriX.152' });
   });
 
   it('routes TorrServer HTTP requests through the desktop transport', async () => {
