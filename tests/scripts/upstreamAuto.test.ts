@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { nextBeta, promoteUnreleased, webosVersion } from '../../scripts/omp-version.mjs';
-import { branchMayAutoMerge, checksVerdict, runsVerdict } from '../../scripts/upstream-gate.mjs';
+import { branchMayAutoMerge, checksVerdict, dispatchedRunIds, runsVerdict } from '../../scripts/upstream-gate.mjs';
 
 describe('next OMP beta', () => {
   it('steps a beta and starts a patch beta from a stable version', () => {
@@ -49,15 +49,59 @@ describe('upstream auto-merge gate', () => {
   });
 
   it('waits until every dispatched workflow has succeeded', () => {
-    const ci = { name: 'CI', status: 'completed', conclusion: 'success' };
-    const desktopWait = { name: 'Desktop', status: 'in_progress', conclusion: '' };
-    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success' };
-    const desktopBad = { name: 'Desktop', status: 'completed', conclusion: 'failure' };
+    const ci = { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopWait = { name: 'Desktop', status: 'in_progress', conclusion: '', event: 'workflow_dispatch' };
+    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopBad = { name: 'Desktop', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch' };
     expect(runsVerdict([ci], ['CI', 'Desktop'])).toBe('wait');
     expect(runsVerdict([ci, desktopWait], ['CI', 'Desktop'])).toBe('wait');
     expect(runsVerdict([ci, desktopBad], ['CI', 'Desktop'])).toBe('fail');
     expect(runsVerdict([ci, desktopOk], ['CI', 'Desktop'])).toBe('pass');
     expect(runsVerdict([ci], ['CI'])).toBe('pass');
+  });
+
+  it('ignores runs parked on approval once the same workflow succeeded', () => {
+    // The shape of PR 576: pull_request twins of CI and Desktop waiting on a human approval,
+    // plus the runs the update workflow dispatched itself.
+    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const parkedDesktop = { name: 'Desktop', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const ciOk = { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    const desktopQueued = { name: 'Desktop', status: 'queued', conclusion: '', event: 'workflow_dispatch' };
+    const desktopOk = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' };
+    expect(runsVerdict([parked, parkedDesktop, desktopQueued, ciOk], ['CI', 'Desktop'])).toBe('wait');
+    expect(runsVerdict([parked, parkedDesktop, desktopOk, ciOk], ['CI', 'Desktop'])).toBe('pass');
+    // With nothing dispatched yet, parked runs alone must not look like a green light.
+    expect(runsVerdict([parked, parkedDesktop], ['CI', 'Desktop'])).toBe('wait');
+    // A real failure still wins over an ignoring rule.
+    expect(runsVerdict([parked, { name: 'CI', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch' }], ['CI'])).toBe('fail');
+  });
+
+  it('needs the success to come from the run the updater dispatched', () => {
+    // A green same-named run of another event must not stand in for the dispatched check: coverage
+    // differs per event, and the workflow always starts CI and Desktop itself right before this gate.
+    const parked = { name: 'CI', status: 'completed', conclusion: 'action_required', event: 'pull_request' };
+    const pushed = { name: 'CI', status: 'completed', conclusion: 'success', event: 'push' };
+    const scheduled = { name: 'CI', status: 'completed', conclusion: 'success', event: 'schedule' };
+    expect(runsVerdict([parked, pushed], ['CI'])).toBe('wait');
+    expect(runsVerdict([scheduled], ['CI'])).toBe('wait');
+    expect(runsVerdict([parked, pushed, { name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' }], ['CI'])).toBe('pass');
+    // The dispatched run alone is enough, no parked twin has to be present at all.
+    expect(runsVerdict([{ name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' }], ['CI'])).toBe('pass');
+  });
+
+  it('lists the dispatched runs to trust, newest first, and none otherwise', () => {
+    const full = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch', databaseId: 11, createdAt: '2026-12-02T00:00:00Z' };
+    const older = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch', databaseId: 9, createdAt: '2026-12-01T22:00:00Z' };
+    const parked = { name: 'Desktop', status: 'completed', conclusion: 'action_required', event: 'pull_request', databaseId: 12, createdAt: '2026-12-02T01:00:00Z' };
+    const running = { name: 'Desktop', status: 'in_progress', conclusion: '', event: 'workflow_dispatch', databaseId: 13, createdAt: '2026-12-02T02:00:00Z' };
+    // Newest first, so the caller can walk the list and take the first one that proves it was full.
+    expect(dispatchedRunIds([older, full, parked, running], 'Desktop')).toEqual([11, 9]);
+    expect(dispatchedRunIds([parked, running], 'Desktop')).toEqual([]);
+    expect(dispatchedRunIds([full], 'CI')).toEqual([]);
+    // A failed dispatch is not a trusted run either.
+    expect(dispatchedRunIds([{ name: 'Desktop', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch', databaseId: 14 }], 'Desktop')).toEqual([]);
+    // gh run list names the id field databaseId; the API spelling is accepted too.
+    expect(dispatchedRunIds([{ name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch', id: 77 }], 'CI')).toEqual([77]);
   });
 });
 
@@ -76,5 +120,19 @@ describe('upstream ship script', () => {
     expect(ship).toContain('gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$SHA"');
     expect(ship).toContain('gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"');
     expect(ship).toContain('--disable-auto');
+    // Every expected workflow must have the run this updater dispatched, and for Desktop the run that
+    // really built Windows packages is chosen by walking the candidates, not by taking the newest.
+    expect(ship).toContain('node scripts/upstream-gate.mjs dispatched');
+    expect(ship).toContain('built Windows packages');
+    // Regression: node consumes the inherited stdin, so a `while read` loop over EXPECTED ran once and
+    // silently skipped the Desktop packaging proof. The list must be iterated as an array.
+    expect(ship).toContain('read -ra expected_workflows');
+    expect(ship).not.toMatch(/while IFS= read -r wf/);
+    // A transient lookup failure must keep the poll alive instead of aborting the release.
+    expect(ship).toContain('jobs lookup failed with');
+    expect(ship).toMatch(/pass\)\s*\n\s*if trust_runs; then/);
+    // Success is the return status of trust_runs, not a non-empty string.
+    expect(ship).toContain('trusted_ok=1');
+    expect(ship).toContain('[ "$trusted_ok" != "1" ]');
   });
 });
