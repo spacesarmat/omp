@@ -1156,7 +1156,7 @@ export const be: typeof ru = {
       unlinkTelegram: "Адвязаць",
       unlinking: "Адвязваю…",
       telegramTitle: "Telegram",
-      telegramHint: "Каб атрымліваць код і кіраваць падпіскай у боце",
+      telegramHint: "знаходкі прыйдуць у Telegram, калі акаўнт прывязаны",
       codeFromLink: "Код са спасылкі падстаўлены - націсніце «Падключыць»",
     },
     indexer: {

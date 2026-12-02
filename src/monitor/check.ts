@@ -8,6 +8,7 @@ import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from 
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
 import { addFindings, bestRank, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
+import { reportFindings } from './subsReport';
 import type { Finding, Subscription } from './types';
 
 /** searchAll or a test double. */
@@ -153,6 +154,8 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       if (sub.better) fresh = bestOnly(sub.id, fresh, matched.filter((r) => !isNew(r)));
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
       addFindings(base.findings);
+      // billing announces them in Telegram when the person turned the switch on for this subscription
+      if (sub.notifyTelegram === true) void reportFindings(ctx, sub, base.findings);
     }
     rememberSeen(sub.id, matched.map(seenEntry), out.answered);
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently

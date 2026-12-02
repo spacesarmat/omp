@@ -1199,7 +1199,7 @@ export const ru = {
       unlinkTelegram: 'Отвязать',
       unlinking: 'Отвязываю…',
       telegramTitle: 'Telegram',
-      telegramHint: 'Чтобы получать код и управлять подпиской в боте',
+      telegramHint: 'находки придут в Telegram, если аккаунт привязан',
       codeFromLink: 'Код из ссылки подставлен - нажмите «Подключить»',
     },
     indexer: {

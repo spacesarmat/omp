@@ -1171,7 +1171,7 @@ export const en: EnDict<typeof ru> = {
       unlinkTelegram: 'Unlink',
       unlinking: 'Unlinking…',
       telegramTitle: 'Telegram',
-      telegramHint: 'Get the code and manage the subscription in the bot',
+      telegramHint: 'new finds arrive in Telegram once the account is linked',
       codeFromLink: 'Code from the link is filled in - tap Connect',
     },
     indexer: {

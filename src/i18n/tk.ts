@@ -1226,7 +1226,7 @@ export const tk: EnDict<typeof ru> = {
       unlinkTelegram: "Baglamagy aç",
       unlinking: "Men ony bagyndan açýaryn…",
       telegramTitle: "Telegram",
-      telegramHint: "Kody almak we bot arkaly abunalygyňyzy dolandyrmak",
+      telegramHint: "hasap baglanan bolsa, tapyldyklar Telegrama geler",
       codeFromLink: "Baglanşykdaky kod girizildi – 'Connect' düwmesine basyň",
     },
     indexer: {

@@ -1156,7 +1156,7 @@ export const ro: typeof ru = {
       unlinkTelegram: "A dezlega",
       unlinking: "Mă dezleg…",
       telegramTitle: "Telegram",
-      telegramHint: "Pentru a primi codul și a gestiona abonamentul în bot",
+      telegramHint: "noile găsiri vin în Telegram când contul este legat",
       codeFromLink: "Codul din link a fost introdus – apăsați „Conectare”",
     },
     indexer: {

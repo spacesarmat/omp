@@ -1226,7 +1226,7 @@ export const az: EnDict<typeof ru> = {
       unlinkTelegram: "Aç",
       unlinking: "Mən onu açıram…",
       telegramTitle: "Telegram",
-      telegramHint: "Kodu əldə etmək və abunəni bot vasitəsilə idarə etmək",
+      telegramHint: "hesap bağlanırsa, bulunanlar Telegram\'a gelir",
       codeFromLink: "Linkdəki kod daxil edilib – \"Qoşul\" düyməsini basın",
     },
     indexer: {

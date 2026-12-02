@@ -1226,7 +1226,7 @@ export const tg: EnDict<typeof ru> = {
       unlinkTelegram: "Бандро кушо",
       unlinking: "Ман онро мекушоям…",
       telegramTitle: "Телеграм",
-      telegramHint: "Барои гирифтани код ва идора кардани обунаи худ тавассути бот",
+      telegramHint: "ёфтҳо ба Telegram меоянд, агар ҳисоб пайваст бошад",
       codeFromLink: "Код аз истинод ворид карда шуд – тугмаи «Пайваст кардан»-ро пахш кунед.",
     },
     indexer: {

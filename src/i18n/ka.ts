@@ -1226,7 +1226,7 @@ export const ka: EnDict<typeof ru> = {
       unlinkTelegram: "გაუხსენი",
       unlinking: "ვხსნი...",
       telegramTitle: "ტელეგრამა",
-      telegramHint: "კოდის მისაღებად და თქვენი გამოწერის სამართავად ბოტის მეშვეობით",
+      telegramHint: "new finds arrive in Telegram once the account is linked",
       codeFromLink: "ბმულიდან აღებული კოდი შეიყვანეთ – დააჭირეთ \"დაკავშირებას\".",
     },
     indexer: {
