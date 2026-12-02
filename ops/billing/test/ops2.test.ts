@@ -139,7 +139,29 @@ describe('promo, crashes, beta, backup list', () => {
         Buffer.from([0xff, 0xd9]),
       ]).toString('base64');
     const png = pngWith(1, 1, true);
-    const jpeg = jpegSized(120, 90);
+    // A real 160-byte JPEG: APP0, DQT, SOF0, DHT, SOS with scan data and EOI. Headers alone are not a
+    // picture, so the previous header-only fixture moved to the negative cases below.
+    const realJpeg = () =>
+      Buffer.from(
+        '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
+        'base64',
+      );
+    const jpegUrl = (b: Buffer) => 'data:image/jpeg;base64,' + b.toString('base64');
+    const jpegResized = (h: number, w: number) => {
+      const b = realJpeg();
+      for (let i = 2; i + 9 < b.length; i++) {
+        if (b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) {
+          b.writeUInt16BE(h, i + 5);
+          b.writeUInt16BE(w, i + 7);
+          break;
+        }
+      }
+      return jpegUrl(b);
+    };
+    const jpeg = jpegUrl(realJpeg());
+    // FF fill bytes before a marker code are legal, and libjpeg-turbo skips them.
+    const head = realJpeg();
+    const jpegFilled = jpegUrl(Buffer.concat([head.slice(0, 2), Buffer.from([0xff, 0xff]), head.slice(3)]));
     const shot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: png }, 40);
     const id = shot.group.id;
     const detail = crashDetail(shot.state, id);
@@ -150,16 +172,31 @@ describe('promo, crashes, beta, backup list', () => {
     const jpg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: jpeg }, 41);
     expect(crashShotBytes(jpg.state, jpg.group.id, crashDetail(jpg.state, jpg.group.id).occurrences[0].id).type).toBe('image/jpeg');
 
+    const filledShot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegFilled }, 49);
+    expect(crashShotBytes(filledShot.state, filledShot.group.id, crashDetail(filledShot.state, filledShot.group.id).occurrences[0].id).type).toBe('image/jpeg');
+
     // Byte length alone does not bound decoding: a small file can describe a huge canvas.
-    const sizedOk = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegSized(640, 480) }, 47);
+    const sizedOk = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegResized(640, 480) }, 47);
     expect(crashShotBytes(sizedOk.state, sizedOk.group.id, crashDetail(sizedOk.state, sizedOk.group.id).occurrences[0].id).type).toBe('image/jpeg');
     for (const [name, dims] of [
       ['side too long', [400, 9000]],
       ['too many pixels', [8000, 8000]],
     ] as [string, number[]][]) {
-      const st = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegSized(dims[0], dims[1]) }, 48);
+      const st = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegResized(dims[0], dims[1]) }, 48);
       expect(crashShotBytes(st.state, st.group.id, crashDetail(st.state, st.group.id).occurrences[0].id), name).toBeNull();
     }
+
+    // Marker segments without SOS carry no pixels, the JPEG analogue of a PNG without IDAT.
+    const headerOnly =
+      'data:image/jpeg;base64,' +
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x02, 0x00, 0x03, 0x01, 0x11, 0x00]),
+        Buffer.from([0xff, 0xfe, 0x00, 0x08]),
+        Buffer.from('filler!!'),
+        Buffer.from([0xff, 0xd9]),
+      ]).toString('base64');
+    const headless = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: headerOnly }, 50);
+    expect(crashShotBytes(headless.state, headless.group.id, crashDetail(headless.state, headless.group.id).occurrences[0].id)).toBeNull();
 
     // Well-formed chunks but no pixels: not an image a browser can show.
     for (const [name, broken] of [
