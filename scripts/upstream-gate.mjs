@@ -45,6 +45,19 @@ export function runsVerdict(runs, expected) {
   return 'pass';
 }
 
+/**
+ * The run this workflow may trust for a given name: completed, successful and started by the updater
+ * itself. The newest one wins, and an empty answer means "not there yet".
+ * @returns {number|''}
+ */
+export function dispatchedRunId(runs, name) {
+  const list = Array.isArray(runs) ? runs : [];
+  const rows = list
+    .filter((r) => r && r.name === name && r.event === DISPATCHED && r.status === 'completed' && r.conclusion === 'success')
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return rows.length ? rows[0].databaseId : '';
+}
+
 /** @returns {'pass'|'fail'|'wait'} */
 export function checksVerdict(checks) {
   if (!Array.isArray(checks) || checks.length === 0) return 'wait';
@@ -70,4 +83,10 @@ if (cmd === 'runs') {
   const expected = String(process.env.EXPECTED || '').split(',').map((s) => s.trim()).filter(Boolean);
   const runs = JSON.parse(readFileSync(0, 'utf8') || '[]');
   process.stdout.write(runsVerdict(runs, expected) + '\n');
+}
+if (cmd === 'dispatched') {
+  // Prints the run id this workflow should inspect, or nothing when it is not there yet.
+  const runs = JSON.parse(readFileSync(0, 'utf8') || '[]');
+  const id = dispatchedRunId(runs, process.argv[3] || '');
+  if (id !== '') process.stdout.write(id + '\n');
 }

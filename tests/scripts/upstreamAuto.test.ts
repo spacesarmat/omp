@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { nextBeta, promoteUnreleased, webosVersion } from '../../scripts/omp-version.mjs';
-import { branchMayAutoMerge, checksVerdict, runsVerdict } from '../../scripts/upstream-gate.mjs';
+import { branchMayAutoMerge, checksVerdict, dispatchedRunId, runsVerdict } from '../../scripts/upstream-gate.mjs';
 
 describe('next OMP beta', () => {
   it('steps a beta and starts a patch beta from a stable version', () => {
@@ -88,6 +88,19 @@ describe('upstream auto-merge gate', () => {
     // The dispatched run alone is enough, no parked twin has to be present at all.
     expect(runsVerdict([{ name: 'CI', status: 'completed', conclusion: 'success', event: 'workflow_dispatch' }], ['CI'])).toBe('pass');
   });
+
+  it('names the dispatched run to trust, and none otherwise', () => {
+    const updater = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch', databaseId: 11, createdAt: '2026-12-02T00:00:00Z' };
+    const older = { name: 'Desktop', status: 'completed', conclusion: 'success', event: 'workflow_dispatch', databaseId: 9, createdAt: '2026-12-01T22:00:00Z' };
+    const parked = { name: 'Desktop', status: 'completed', conclusion: 'action_required', event: 'pull_request', databaseId: 12, createdAt: '2026-12-02T01:00:00Z' };
+    const running = { name: 'Desktop', status: 'in_progress', conclusion: '', event: 'workflow_dispatch', databaseId: 13, createdAt: '2026-12-02T02:00:00Z' };
+    // The newest completed successful dispatch wins; parked and unfinished ones never qualify.
+    expect(dispatchedRunId([updater, older, parked, running], 'Desktop')).toBe(11);
+    expect(dispatchedRunId([parked, running], 'Desktop')).toBe('');
+    expect(dispatchedRunId([updater], 'CI')).toBe('');
+    // A failed dispatch is not a trusted run either.
+    expect(dispatchedRunId([{ name: 'Desktop', status: 'completed', conclusion: 'failure', event: 'workflow_dispatch', databaseId: 14 }], 'Desktop')).toBe('');
+  });
 });
 
 describe('upstream ship script', () => {
@@ -105,5 +118,8 @@ describe('upstream ship script', () => {
     expect(ship).toContain('gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$SHA"');
     expect(ship).toContain('gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"');
     expect(ship).toContain('--disable-auto');
+    // Every expected workflow must have the run this updater dispatched, and Desktop must have packaged.
+    expect(ship).toContain('node scripts/upstream-gate.mjs dispatched');
+    expect(ship).toContain('did not build Windows packages');
   });
 });

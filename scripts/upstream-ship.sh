@@ -19,7 +19,7 @@ deadline=$((SECONDS + 45 * 60))
 verdict="wait"
 while [ "$SECONDS" -lt "$deadline" ]; do
   set +e
-  json=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --json name,conclusion,status,headSha,event 2>/dev/null)
+  json=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --json name,conclusion,status,headSha,event,databaseId,createdAt 2>/dev/null)
   set -e
   if [ -z "${json:-}" ]; then
     json='[]'
@@ -39,6 +39,29 @@ if [ "$verdict" != "pass" ]; then
   echo "::error::Checks did not pass within 45 minutes. Not merging and not releasing."
   exit 1
 fi
+
+# The gate keys on workflow names, and a dispatch's inputs are not exposed by the API, so check the
+# concrete run: every expected workflow must have a successful run this workflow dispatched itself, and
+# the Desktop one must have really packaged Windows. Jobs for packaging only run when the dispatch was
+# not smoke_only, so a weaker same-commit dispatch cannot pass this.
+IFS=',' read -ra expected_workflows <<< "$EXPECTED"
+for wf in "${expected_workflows[@]}"; do
+  wf="$(echo "$wf" | tr -d '[:space:]')"
+  [ -n "$wf" ] || continue
+  run_id="$(echo "$json" | node scripts/upstream-gate.mjs dispatched "$wf")"
+  if [ -z "$run_id" ]; then
+    echo "::error::No successful dispatched $wf run for $SHA. Not merging and not releasing."
+    exit 1
+  fi
+  echo "trusted $wf run $run_id"
+  if [ "$wf" = "Desktop" ]; then
+    pkg="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" --jq '.jobs[] | select(.name == "package-windows") | .conclusion')"
+    if [ "$pkg" != "success" ]; then
+      echo "::error::Desktop run $run_id did not build Windows packages (conclusion: ${pkg:-absent}). Not merging and not releasing."
+      exit 1
+    fi
+  fi
+done
 
 head=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
 if [ "$head" != "$SHA" ]; then
