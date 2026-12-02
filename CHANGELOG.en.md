@@ -4,7 +4,7 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.30.5-beta.4
 
 - [phone] A manual problem report now attaches a screenshot of the current screen, so what the user saw becomes visible. The picture is sent only together with enabled diagnostics
 - [tech] The Crashes admin screen shows the attached screenshot for the case that has one; frames that are not a real PNG or JPEG are never served
