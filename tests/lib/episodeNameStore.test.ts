@@ -1,0 +1,70 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { applyLanguageSetting } from '../../src/i18n';
+import { cachedEpisodeName, forgetEpisodeNames, rememberEpisodeName, resetEpisodeNames, EP_MAX } from '../../src/lib/episodeNames';
+
+const KEY = 'tsp.epNames';
+
+beforeEach(() => {
+  localStorage.removeItem(KEY);
+  resetEpisodeNames();
+  applyLanguageSetting('ru');
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.removeItem(KEY);
+  resetEpisodeNames();
+  applyLanguageSetting('ru');
+});
+
+describe('saved episode names', () => {
+  it('restores a title in a new session instead of showing the code', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    vi.advanceTimersByTime(1100);
+    resetEpisodeNames();
+    expect(cachedEpisodeName('h', 4, 1)).toBe('Что тебя не убивает');
+  });
+  it('waits for the burst of a season screen and writes once', () => {
+    for (let i = 1; i <= 8; i++) rememberEpisodeName('h', 4, i, 'Серия названа ' + i);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    vi.advanceTimersByTime(1100);
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(raw.l).toBe('ru');
+    expect(Object.keys(raw.m).length).toBe(8);
+  });
+  it('keeps names of the language they came from', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    vi.advanceTimersByTime(1100);
+    applyLanguageSetting('en');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+    applyLanguageSetting('ru');
+    expect(cachedEpisodeName('h', 4, 1)).toBe('Что тебя не убивает');
+  });
+  it('drops a corrected show from the storage too', () => {
+    rememberEpisodeName('h', 4, 1, 'Что тебя не убивает');
+    rememberEpisodeName('other', 1, 1, 'Другое');
+    vi.advanceTimersByTime(1100);
+    forgetEpisodeNames(['h']);
+    vi.advanceTimersByTime(1100);
+    resetEpisodeNames();
+    expect(cachedEpisodeName('h', 4, 1)).toBe('');
+    expect(cachedEpisodeName('other', 1, 1)).toBe('Другое');
+  });
+  it('caps the stored titles at EP_MAX, oldest first', () => {
+    // «Эпизод 7» is TMDB's own stand-in and is never kept: real names only
+    for (let i = 0; i < EP_MAX + 20; i++) rememberEpisodeName('h' + i, 1, i + 1, 'Название ' + i);
+    vi.advanceTimersByTime(1100);
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(Object.keys(raw.m).length).toBe(EP_MAX);
+    expect(cachedEpisodeName('h0', 1, 1)).toBe('');
+    expect(cachedEpisodeName('h20', 1, 21)).toBe('Название 20');
+  });
+  it('ignores a stored snapshot of another shape', () => {
+    localStorage.setItem(KEY, JSON.stringify({ l: 'ru', m: 'no' }));
+    resetEpisodeNames();
+    expect(cachedEpisodeName('h', 1, 1)).toBe('');
+    localStorage.setItem(KEY, JSON.stringify([1, 2]));
+    resetEpisodeNames();
+    expect(cachedEpisodeName('h', 1, 1)).toBe('');
+  });
+});

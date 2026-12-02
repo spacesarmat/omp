@@ -11,6 +11,7 @@ import { lang, t } from '../i18n';
 import { airDateText } from './seriesStatus';
 import { parseEpisode, type TorrentFile } from './episodes';
 import { resetSeasonTotals } from './episodesOutOf';
+import { isObject, loadJson, saveJson } from '../store/storage';
 
 export interface ShowInfo {
   id: number;
@@ -31,11 +32,54 @@ const shows = new Map<string, Promise<ShowInfo | null>>();
 const episodeNames = new Map<string, string>();
 let nameLang = '';
 
+// The names live on the device as well (tsp.epNames), for the language they were read in: after a restart the
+// series rows show «Пирамида» at once instead of the episode code until TMDB answers again.
+const NAMES_KEY = 'tsp.epNames';
+/** How many episode titles are kept; the oldest are dropped first. */
+export const EP_MAX = 400;
+let saveTimer: ReturnType<typeof setTimeout> | 0 = 0;
+
+function loadNames(): void {
+  const raw = loadJson<unknown>(NAMES_KEY, null, isObject);
+  if (!isObject(raw) || raw.l !== nameLang || !isObject(raw.m)) return;
+  const m = raw.m;
+  Object.keys(m).forEach((k) => {
+    const v = m[k];
+    if (typeof v === 'string' && v && episodeNames.size < EP_MAX) episodeNames.set(k, v.slice(0, 200));
+  });
+}
+
+function writeNames(): void {
+  const m: { [k: string]: string } = {};
+  episodeNames.forEach((v, k) => {
+    m[k] = v;
+  });
+  saveJson(NAMES_KEY, { l: nameLang, m: m });
+}
+
+/** One write per burst of loads: a season screen fills dozens of names at once. */
+function scheduleSave(): void {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = 0;
+    writeNames();
+  }, 1000);
+}
+
+function trimNames(): void {
+  while (episodeNames.size > EP_MAX) {
+    const first = episodeNames.keys().next();
+    if (first.done) break;
+    episodeNames.delete(first.value);
+  }
+}
+
 function namesFresh(): void {
   const next = lang.peek();
   if (next === nameLang) return;
   nameLang = next;
   episodeNames.clear();
+  loadNames();
 }
 
 function episodeNameKey(hash: string, season: number, episode: number): string {
@@ -57,14 +101,22 @@ export function rememberEpisodeName(hash: string, season: number, episode: numbe
   const real = realEpisodeName(name);
   if (real) episodeNames.set(key, real);
   else episodeNames.delete(key);
+  trimNames();
+  scheduleSave();
 }
 
 /** Drop saved titles for these torrents. A corrected show must not keep the previous show's names. */
 export function forgetEpisodeNames(hashes: string[]): void {
+  namesFresh();
   const drop = new Set(hashes.map((h) => h.toLowerCase()));
+  let gone = false;
   Array.from(episodeNames.keys()).forEach((key) => {
-    if (drop.has(key.split(':')[0])) episodeNames.delete(key);
+    if (drop.has(key.split(':')[0])) {
+      episodeNames.delete(key);
+      gone = true;
+    }
   });
+  if (gone) scheduleSave();
 }
 
 /** Forget the matched shows (tests). */
@@ -72,6 +124,10 @@ export function resetEpisodeNames(): void {
   shows.clear();
   episodeNames.clear();
   nameLang = '';
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+  }
   resetSeasonTotals();
 }
 

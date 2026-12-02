@@ -11,7 +11,7 @@ import { libraryTitle } from '../../../src/lib/libraryView';
 import { parseTorrentData } from '../../../src/api/torrserver';
 import { seriesMatchVersion } from '../../../src/lib/seriesMatch';
 import { torrentName as cleanTorrentName } from '../../../src/lib/cleanNames';
-import { realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from '../../../src/lib/episodeNames';
+import { cachedEpisodeName, realEpisodeName, rememberEpisodeName, seasonEpisodes, showForTorrent } from '../../../src/lib/episodeNames';
 import { torrents } from '../../../src/store/library';
 
 const httpPoster = (u: string | undefined) => (/^https?:\/\//i.test(u || '') ? String(u) : '');
@@ -225,7 +225,12 @@ export function useNextEpisodeTitle(s: PlayerState | null): string {
     const known = tmdb.key === key ? tmdb.name : '';
     return episodeLine(code, known, tor ? spansSeasons(filesOfTorrent(tor)) : false);
   }
-  return s.next ? nextCardTitle(s.next.title) : '';
+  if (!s.next) return '';
+  // the next file's own TMDB name, when this device already knows it: the card reads «Серия 12 · Пирамида»
+  const nextCode = episodeLabel(s.next.title);
+  const pe = nextCode ? parseEpisode(s.next.title) : { season: null, episode: null };
+  const known = pe.season !== null && pe.episode !== null ? cachedEpisodeName(tor ? tor.hash : '', pe.season, pe.episode) : '';
+  return nextCardTitle(s.next.title, known);
 }
 
 export function usePlayingNames(s: PlayerState | null): { title: string; sub: string } {
