@@ -85,6 +85,23 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     );
   };
 
+  // The read path waits for the pin only briefly: if the bridge never answers, server state
+  // reconciliation must not stall behind optional metadata, and the cache stays unsettled so a later
+  // read can try again.
+  const waitPin = (): Promise<string | undefined> => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), 250);
+    void requestPin().then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      },
+    );
+  });
+
   const core: Record<string, unknown> = {
     available: false,
     discoverTvs: async () => [],
@@ -125,7 +142,7 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
       const [handle, installed, pin] = await Promise.all([
         serverApi.serverStatus(),
         bridge.invoke<boolean>('server_binary_installed'),
-        requestPin(),
+        waitPin(),
       ]);
       return localInfo(handle, installed, pin);
     },

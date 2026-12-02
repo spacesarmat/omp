@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-ignore node builtin, no @types/node in this project
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { setTorrServerTransport, TorrServerClient } from '../../src/api/torrserver';
 import { createBridge, type BridgeTransport } from '../src/platform/bridge';
 import { createDesktopNative, rawPlugin } from '../src/platform/native';
@@ -127,8 +127,11 @@ describe('desktop native catalog adapter', () => {
   it('keeps the built-in pin when the Rust side is absent', async () => {
     // Read the fallback from the adapter source: scripts/torrserver-bump.mjs rewrites that literal on
     // every TorrServer update and does not touch this test, so a hard-coded expectation would make the
-    // next bump fail npm test.
-    const source = readFileSync('desktop/src/platform/native.ts', 'utf8');
+    // next bump fail npm test. Both spellings are tried because desktop/package.json runs vitest from
+    // desktop/ and the CI job runs it from the repository root.
+    const fromRoot = 'desktop/src/platform/native.ts';
+    const fromDesktop = 'src/platform/native.ts';
+    const source = readFileSync(existsSync(fromRoot) ? fromRoot : fromDesktop, 'utf8');
     const fallback = source.match(/pinVersion: '(MatriX\.[0-9.]+)'/)?.[1];
     expect(fallback).toBeTruthy();
     const desktop = createDesktopNative(createBridge(async (command) => {
@@ -138,6 +141,24 @@ describe('desktop native catalog adapter', () => {
       return {};
     }));
     await expect(desktop.native.localServerInfo()).resolves.toMatchObject({ pinVersion: fallback });
+  });
+
+  it('reads server state even when the pin lookup never answers', async () => {
+    // Without the bounded wait on the read path this promise never settles, so autostart and every
+    // post-operation refresh would stall behind metadata that is only used for a label.
+    const desktop = createDesktopNative(createBridge(async (command) => {
+      if (command === 'server_pin_version') return new Promise(() => undefined);
+      if (command === 'server_binary_installed') return true;
+      return { mode: 'embedded', origin: 'http://127.0.0.1:8090', status: 'ready' };
+    }));
+    const info = await Promise.race([
+      desktop.native.localServerInfo(),
+      new Promise<'stalled'>((resolve) => setTimeout(() => resolve('stalled'), 1500)),
+    ]);
+    expect(info).not.toBe('stalled');
+    if (info === 'stalled') return;
+    expect(info.running).toBe(true);
+    expect(info.binary).toBe('ready');
   });
 
   it('starts the server without waiting for the optional pin lookup', async () => {
