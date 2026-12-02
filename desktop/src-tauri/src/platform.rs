@@ -66,10 +66,10 @@ pub fn asset_for(target: TargetPlatform) -> Result<BinaryAsset, DownloadError> {
         TargetPlatform::WindowsX64 => Ok(BinaryAsset {
             target,
             id: "torrserver".to_string(),
-            version: "MatriX.151".to_string(),
-            url: "https://github.com/YouROK/TorrServer/releases/download/MatriX.151/TorrServer-windows-amd64.exe".to_string(),
-            sha256: "2d6b898268a03eec4d675471a9f39ebea20464c89b3a62fe1195a5bae04f1116".to_string(),
-            max_bytes: 63_932_928,
+            version: "MatriX.152".to_string(),
+            url: "https://github.com/YouROK/TorrServer/releases/download/MatriX.152/TorrServer-windows-amd64.exe".to_string(),
+            sha256: "aaedd084184a25356f2c2b8aaaff411a3106f63919c8ff3203dd4b52a12b3d74".to_string(),
+            max_bytes: 64_239_616,
         }),
         TargetPlatform::MacOsX64 => Ok(BinaryAsset {
             target,
