@@ -1,7 +1,7 @@
 import { phoneSourceContext } from '../../mobile/src/searchContext';
 import { currentRoute, routeStack } from '../../mobile/src/nav';
 import { createBridge } from './platform/bridge';
-import { flushCrashes, queueCrash } from '../../src/report/crash';
+import { flushCrashes, ingestNativeQueue } from '../../src/report/crash';
 import { setDesktopUpdatePlatform } from '../../src/lib/updateInfo';
 import { desktopTargetForPlatform, installProductionDesign } from '../../design/production.ts';
 import { installProductionFlow } from '../../design/production-flow.ts';
@@ -37,7 +37,7 @@ async function boot(): Promise<void> {
   window.addEventListener('pagehide', stopProductionFlow, { once: true });
   try {
     const text = await createBridge().invoke<string>('take_native_crashes');
-    if (text) queueCrash({ kind: 'native', message: text.slice(0, 400), stack: text, platform: 'desktop' });
+    if (text) ingestNativeQueue(text, 'desktop');
     await flushCrashes(phoneSourceContext);
   } catch {
     /* a missing command must not block the shell */

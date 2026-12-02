@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildCrash, crashBody, crashFingerprint, crumb } from '../../src/report/crash';
+import {
+  buildCrash,
+  crashBody,
+  crashFingerprint,
+  crumb,
+  formatCrashReport,
+  ingestNativeQueue,
+  queuedCrashReports,
+} from '../../src/report/crash';
 
 describe('crash report contract', () => {
   it('scrubs secrets and keeps the same fingerprint for the same stack', () => {
@@ -12,5 +20,32 @@ describe('crash report contract', () => {
     const body = crashBody(a, true);
     expect(body.diagnostics).toBe('1');
     expect(body.payload).toContain('phone');
+  });
+
+  it('formatCrashReport keeps a full multi-line stack (the ring log flattens it to one 300-char line)', () => {
+    const long = Array.from({ length: 35 }, (_, i) => 'at frame' + i + ' (Runner.kt:' + i + ':1)').join('\n');
+    const r = buildCrash({ kind: 'native', message: 'boom', stack: long, platform: 'phone' });
+    const txt = formatCrashReport(r);
+    expect(txt).toContain('# native');
+    expect(txt.split('\n').length).toBeGreaterThan(10);
+    expect(txt).toContain('at frame30'); // a deep frame survives, unlike log()'s 300-char/whitespace-collapse
+    expect(txt.length).toBeGreaterThan(300);
+  });
+
+  it('ingestNativeQueue splits crash-queue.txt blocks into separate reports (an ANR after a crash is not dropped)', () => {
+    const queue =
+      'crash\nRuntimeException: boom\n\tat a\n\tat b\n---\n' +
+      'anr\nuptime=123ms free=20/256MB\n\tat c\n\tat d\n---\n';
+    const before = queuedCrashReports().length;
+    const n = ingestNativeQueue(queue, 'phone');
+    expect(n).toBe(2);
+    const after = queuedCrashReports();
+    expect(after.length).toBe(before + 2);
+    const kinds = after.slice(before).map((r) => r.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['crash', 'anr']));
+    const anr = after.slice(before).find((r) => r.kind === 'anr');
+    expect(anr && anr.stack).toContain('at c');
+    const crash = after.slice(before).find((r) => r.kind === 'crash');
+    expect(crash && crash.message).toContain('boom');
   });
 });

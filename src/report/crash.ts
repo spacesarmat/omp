@@ -165,3 +165,40 @@ export function sendManualReport(ctx: () => SourceContext, platform: string, com
   if (!report) return Promise.resolve(false);
   return flushCrashes(ctx);
 }
+
+/** Queued (not yet delivered) crash reports, oldest first. Lets the device surface the full report, not just ring lines. */
+export function queuedCrashReports(): CrashReport[] {
+  return readQueue();
+}
+
+/** A single report as readable text: header + message + full (multiline) stack + crumbs + a bounded log tail. */
+export function formatCrashReport(r: CrashReport): string {
+  const lines = [
+    '# ' + r.kind + ' @ ' + r.at + ' · v' + r.version + ' · ' + r.platform + ' · ' + r.fingerprint,
+    r.message || '(no message)',
+  ];
+  if (r.stack) lines.push(r.stack);
+  if (r.crumbs && r.crumbs.length) lines.push('crumbs: ' + r.crumbs.join(' | '));
+  if (r.logs) lines.push('--- last logs ---', r.logs.split('\n').slice(-120).join('\n'));
+  return lines.join('\n');
+}
+
+/**
+ * Splits the native crash-queue.txt (blocks of "<kind>\n<body>" separated by "---") into one report per block.
+ * Prevents a later block (e.g. an ANR after a crash) from being dropped by buildCrash's first-40-lines cap.
+ */
+export function ingestNativeQueue(text: string, platform: string): number {
+  if (!text) return 0;
+  const blocks = String(text).split(/\n---\n?/);
+  let queued = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i].trim();
+    if (!block) continue;
+    const nl = block.indexOf('\n');
+    const kind = (nl < 0 ? block : block.slice(0, nl)).trim() || 'native';
+    const body = nl < 0 ? '' : block.slice(nl + 1);
+    const firstLine = (body.split('\n')[0] || '').trim();
+    if (queueCrash({ kind, message: firstLine || kind, stack: body, platform })) queued++;
+  }
+  return queued;
+}
