@@ -33,7 +33,10 @@ export async function runSubsNotices(deps) {
   for (const claim of list) {
     let ok = false;
     try {
-      ok = !!(await send(claim.chatId, claim.text));
+      const res = await send(claim.chatId, claim.text);
+      // sendCopied answers { ok: false, messageId: 0 } when Telegram refuses the message (rate limit,
+      // blocked bot, deleted account): a truthy object is not a delivery
+      ok = !!(res && (res.ok === true || res.status === 200));
     } catch (e) {
       ok = false;
     }

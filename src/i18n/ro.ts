@@ -1156,7 +1156,7 @@ export const ro: typeof ru = {
       unlinkTelegram: "A dezlega",
       unlinking: "Mă dezleg…",
       telegramTitle: "Telegram",
-      telegramHint: "noile găsiri vin în Telegram când contul este legat",
+      telegramHint: "Pentru a primi codul și a gestiona abonamentul în bot",
       codeFromLink: "Codul din link a fost introdus – apăsați „Conectare”",
     },
     indexer: {
@@ -1346,7 +1346,7 @@ export const ro: typeof ru = {
       notifyHint: "despre fiecare nouă mână",
       telegram: "Telegram",
       bestBelow: "Cea mai bună distribuție, chiar sub pragul de notificare",
-      telegramHint: "separat de telefon. Botul nu trimite singur descoperirile",
+      telegramHint: "cere un Telegram legat și un abonament OMP plătit",
       better: "Numai cea mai bună calitate",
       betterHint: "să raporteze doar atunci când calitatea este superioară descoperirilor anterioare",
       silentNote: "Pentru distribuțiile deja găsite nu se va trimite nicio notificare. La următoarea verificare se va reține doar faptul că acestea există deja.",

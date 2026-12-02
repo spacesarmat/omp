@@ -47,6 +47,7 @@ export function parseReport(body) {
   if (!subId) return { ok: false, error: 'bad_subscription' };
   if (!Array.isArray(body.items)) return { ok: false, error: 'bad_items' };
   const notify = body.notifyTelegram === true;
+  const off = body.notifyTelegram === false;
   const rows = [];
   for (const item of body.items.slice(0, FINDINGS_CAP)) {
     const hash = item ? validHash(item.infohash) : '';
@@ -64,8 +65,12 @@ export function parseReport(body) {
       at: Number.isFinite(item.at) && item.at > 0 ? Math.trunc(item.at) : 0,
     });
   }
-  if (!rows.length) return { ok: false, error: 'no_items' };
-  return { ok: true, rows, notify };
+  if (!rows.length) {
+    // a report that says the switch is off is a cancellation and needs no items
+    if (off) return { ok: true, rows: [], notify: false, subIds: [subId] };
+    return { ok: false, error: 'no_items' };
+  }
+  return { ok: true, rows, notify: !off, subIds: [subId] };
 }
 
 function bucket(state, accountId) {
@@ -87,7 +92,13 @@ export function recordFindings(state, accountId, report, now) {
   if (!accountId) return state;
   const all = state.subsFindings || {};
   const b = bucket(state, accountId);
+  // rows already announced (and not returned by a failed send) must not queue twice: the second device
+  // usually reports the same find after the first batch has left the queue
+  const announced = b.announced || {};
   const known = new Set(b.rows.map((r) => r.subId + '|' + r.hash));
+  Object.keys(announced).forEach((k) => {
+    if (now - announced[k] <= STALE_MS) known.add(k);
+  });
   let added = 0;
   for (const row of report.rows) {
     const key = row.subId + '|' + row.hash;
@@ -97,8 +108,17 @@ export function recordFindings(state, accountId, report, now) {
     added++;
   }
   b.rows = trimRows(b.rows);
-  if (report.notify === false) b.notify = false;
-  else if (report.notify === true && b.notify !== false) b.notify = true;
+  if (report.notify === false) {
+    // the person switched this subscription off (or deleted it): what waits here goes with it,
+    // and only for this subscription - other searches of the same person keep their queue
+    const ids = new Set(report.subIds || []);
+    b.rows = b.rows.filter((r) => !ids.has(r.subId));
+    const announced = { ...(b.announced || {}) };
+    Object.keys(announced).forEach((k) => {
+      if (ids.has(k.split('|')[0])) delete announced[k];
+    });
+    b.announced = announced;
+  }
   if (!added && b.notify !== undefined && all[accountId]) return state;
   return { ...state, subsFindings: { ...all, [accountId]: b } };
 }
@@ -106,7 +126,12 @@ export function recordFindings(state, accountId, report, now) {
 /** The same account+hash again is a duplicate; returns how many rows of this report were new. */
 export function countNew(state, accountId, report) {
   const b = bucket(state, accountId);
+  const now = Date.now();
+  const announced = b.announced || {};
   const known = new Set(b.rows.map((r) => r.subId + '|' + r.hash));
+  Object.keys(announced).forEach((k) => {
+    if (now - announced[k] <= STALE_MS) known.add(k);
+  });
   return report.rows.filter((r) => !known.has(r.subId + '|' + r.hash)).length;
 }
 
@@ -124,12 +149,19 @@ export function planNotifies(state, now, isActive) {
     if (!chatId) continue;
     const b = all[acc.id];
     if (!b || !b.rows.length) continue;
-    if (b.notify === false) continue;
     if (b.lastSent && now - b.lastSent < SEND_MIN_MS) continue;
     if (typeof isActive === 'function' && !isActive(acc.id)) continue;
     const fresh = b.rows.filter((r) => !r.at || now - r.at <= STALE_MS);
     if (!fresh.length) continue;
-    plan.push({ accountId: acc.id, chatId, lang: acc.lang || 'ru', rows: fresh.slice(0, BATCH_MAX) });
+    // one subscription per message: a letter that mixes two searches would name the wrong one
+    const bySub = {};
+    for (const r of fresh) {
+      if (!bySub[r.subId]) bySub[r.subId] = [];
+      if (bySub[r.subId].length < BATCH_MAX) bySub[r.subId].push(r);
+    }
+    Object.keys(bySub).forEach((subId) => {
+      plan.push({ accountId: acc.id, chatId, lang: acc.lang || 'ru', subId, rows: bySub[subId] });
+    });
   }
   return plan;
 }
@@ -179,6 +211,11 @@ export function claimNotices(state, now, isActive) {
     const b = all[item.accountId] || { rows: [], lastSent: 0 };
     const sent = new Set(item.rows.map((r) => r.subId + '|' + r.hash));
     b.rows = b.rows.filter((r) => !sent.has(r.subId + '|' + r.hash));
+    const batch = item.rows
+      .map((r) => r.subId + '|' + r.hash)
+      .sort()
+      .join(',');
+    // a batch that already failed keeps its count: retries must really stop at SEND_TRIES
     const claim = {
       accountId: item.accountId,
       chatId: item.chatId,
@@ -186,10 +223,23 @@ export function claimNotices(state, now, isActive) {
       rows: item.rows,
       text: formatNotice(item.rows, item.lang),
       at: now,
-      tries: 0,
+      batch,
+      tries: (b.retries && b.retries[batch]) || 0,
     };
     b.claims = (b.claims || []).concat([claim]);
     b.lastSent = now;
+    // remember what left the queue: a second device may report the same find after the claim,
+    // and re-announcing it would be a duplicate letter
+    const announced = { ...(b.announced || {}) };
+    for (const k of sent) announced[k] = now;
+    const keys = Object.keys(announced);
+    if (keys.length > FINDINGS_CAP * 4) {
+      keys
+        .sort((a, c) => announced[a] - announced[c])
+        .slice(0, keys.length - FINDINGS_CAP * 4)
+        .forEach((k) => delete announced[k]);
+    }
+    b.announced = announced;
     all[item.accountId] = b;
     list.push(claim);
   }
@@ -197,23 +247,32 @@ export function claimNotices(state, now, isActive) {
 }
 
 /**
- * A delivered claim disappears with its rows. A refused one comes back to the queue (unless it went stale
- * or the retries ran out) and the pause is lifted, so the next tick may try again.
+ * A delivered claim disappears with its rows. A refused one comes back to the queue with its attempt count
+ * (unless it went stale or the retries ran out) and the pause is lifted, so the next tick may try again.
  */
 export function finishNotice(state, claim, ok, now) {
   const all = state.subsFindings || {};
   const b = all[claim.accountId];
   if (!b) return state;
   const next = { ...b, claims: (b.claims || []).filter((c) => c !== claim && !(c.at === claim.at && c.chatId === claim.chatId)) };
+  const batch = claim.batch || '';
+  const retries = { ...(b.retries || {}) };
+  delete retries[batch];
   if (!ok) {
     const tries = (claim.tries || 0) + 1;
     const fresh = (claim.rows || []).filter((r) => !r.at || now - r.at <= STALE_MS);
     if (tries < SEND_TRIES && fresh.length) {
       const known = new Set(next.rows.map((r) => r.subId + '|' + r.hash));
       next.rows = trimRows(fresh.filter((r) => !known.has(r.subId + '|' + r.hash)).concat(next.rows));
+      retries[batch] = tries;
       next.lastSent = 0;
+      // the rows are back in the queue: they are no longer "announced"
+      const announced = { ...(b.announced || {}) };
+      fresh.forEach((r) => delete announced[r.subId + '|' + r.hash]);
+      next.announced = announced;
     }
   }
+  next.retries = retries;
   return { ...state, subsFindings: { ...all, [claim.accountId]: next } };
 }
 

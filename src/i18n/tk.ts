@@ -1226,7 +1226,7 @@ export const tk: EnDict<typeof ru> = {
       unlinkTelegram: "Baglamagy aç",
       unlinking: "Men ony bagyndan açýaryn…",
       telegramTitle: "Telegram",
-      telegramHint: "hasap baglanan bolsa, tapyldyklar Telegrama geler",
+      telegramHint: "Kody almak we bot arkaly abunalygyňyzy dolandyrmak",
       codeFromLink: "Baglanşykdaky kod girizildi – 'Connect' düwmesine basyň",
     },
     indexer: {
@@ -1446,7 +1446,7 @@ export const tk: EnDict<typeof ru> = {
       notifyHint: "Her täze el üçin",
       telegram: "Telegram",
       bestBelow: "Habarnama eşikinden aşakda hem iň gowy paýlama",
-      telegramHint: "Telefonyň özünden aýry. Bot tapylanlary özü ibermän.",
+      telegramHint: "Telegram baglanyşygy we tölenen OMP ýazgydy gerek",
       better: "Diňe iň ýokary hilli",
       betterHint: "Diňe öňki tapyndylaryňkydan hil taýdan ýokary bolanda habar beriň",
       silentNote: "Öňden tapylan paýlamalar üçin bildiriş almazsyňyz. Indiki barlag diňe olaryň eýýäm bardygyny bellär.",

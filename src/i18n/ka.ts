@@ -1226,7 +1226,7 @@ export const ka: EnDict<typeof ru> = {
       unlinkTelegram: "გაუხსენი",
       unlinking: "ვხსნი...",
       telegramTitle: "ტელეგრამა",
-      telegramHint: "new finds arrive in Telegram once the account is linked",
+      telegramHint: "კოდის მისაღებად და თქვენი გამოწერის სამართავად ბოტის მეშვეობით",
       codeFromLink: "ბმულიდან აღებული კოდი შეიყვანეთ – დააჭირეთ \"დაკავშირებას\".",
     },
     indexer: {
@@ -1446,7 +1446,7 @@ export const ka: EnDict<typeof ru> = {
       notifyHint: "თითოეული ახალი ხელისთვის",
       telegram: "ტელეგრამი",
       bestBelow: "საუკეთესო განაწილება, შეტყობინების ზღვრის ქვემოთაც კი",
-      telegramHint: "ტელეფონისგან ცალკე. ბოტი პოვნილებებს თავად არ აგზავნის",
+      telegramHint: "needs a linked Telegram and a paid OMP subscription",
       better: "მხოლოდ უმაღლესი ხარისხი",
       betterHint: "ანგარიში შეადგინეთ მხოლოდ მაშინ, როდესაც ხარისხი წინა აღმოჩენებისას დაფიქსირებულს აღემატება",
       silentNote: "თქვენ არ მიიღებთ შეტყობინებას უკვე აღმოჩენილი განაწილებების შესახებ. შემდეგი შემოწმება უბრალოდ აღნიშნავს, რომელი მათგანი უკვე არსებობს.",

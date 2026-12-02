@@ -784,8 +784,9 @@ async function subsFindingsPost(ctx) {
   const rawDevice = String(ctx.req.headers['x-device-id'] || '').slice(0, 128);
   const now = Date.now();
   const ip = ctx.clientIp ? ctx.clientIp(ctx.req) : '';
-  // the IP slot first: a new X-Device-Id must not buy another one
-  if (!allowRate('sfp:' + (ip || 'unknown'), now, 12, 60 * 1000)) {
+  // the IP slot first: a new X-Device-Id must not buy another one. Generous: one report per subscription,
+  // and a paid person may have dozens of subscriptions checked in the same minute.
+  if (!allowRate('sfp:' + (ip || 'unknown'), now, 120, 60 * 1000)) {
     subsSend(ctx, 429, { error: 'rate' });
     return true;
   }
@@ -806,7 +807,7 @@ async function subsFindingsPost(ctx) {
     return true;
   }
   const device = rawDevice ? deviceKey(rawDevice) : '';
-  if (device && !allowRate('sfd:' + device, now, 12, 60 * 1000)) {
+  if (device && !allowRate('sfd:' + device, now, 60, 60 * 1000)) {
     subsSend(ctx, 429, { error: 'rate' });
     return true;
   }

@@ -1171,7 +1171,7 @@ export const en: EnDict<typeof ru> = {
       unlinkTelegram: 'Unlink',
       unlinking: 'Unlinking…',
       telegramTitle: 'Telegram',
-      telegramHint: 'new finds arrive in Telegram once the account is linked',
+      telegramHint: 'Get the code and manage the subscription in the bot',
       codeFromLink: 'Code from the link is filled in - tap Connect',
     },
     indexer: {
@@ -1364,7 +1364,7 @@ export const en: EnDict<typeof ru> = {
       notifyHint: 'about every new release',
       telegram: 'Telegram',
       bestBelow: 'Best release, even below the notification bar',
-      telegramHint: 'separate from the phone. The bot does not send findings',
+      telegramHint: 'needs a linked Telegram and a paid OMP subscription',
       better: 'Better quality only',
       betterHint: 'only when the quality beats earlier finds',
       silentNote: 'Releases already found will not notify. The next check only remembers what is already there.',

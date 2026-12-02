@@ -1226,7 +1226,7 @@ export const hy: EnDict<typeof ru> = {
       unlinkTelegram: "Կապը բացել",
       unlinking: "Ես այն բացում եմ…",
       telegramTitle: "Տելեգրամ",
-      telegramHint: "new finds arrive in Telegram once the account is linked",
+      telegramHint: "Ստանալու համար կոդը և կառավարելու ձեր բաժանորդագրությունը բոտի միջոցով",
       codeFromLink: "Հղումից ստացված կոդը մուտքագրված է – սեղմեք «Միացնել»",
     },
     indexer: {
@@ -1446,7 +1446,7 @@ export const hy: EnDict<typeof ru> = {
       notifyHint: "յուրաքանչյուր նոր ձեռքի համար",
       telegram: "Թելեգրամ",
       bestBelow: "Լավագույն բաշխումը, նույնիսկ ծանուցման շեմից ցածր",
-      telegramHint: "Հեռախոսից առանձին։ Բոտը ինքնուրույն չի ուղարկում հայտնաբերումները։",
+      telegramHint: "needs a linked Telegram and a paid OMP subscription",
       better: "Միայն ամենաբարձր որակը",
       betterHint: "Հաշվետվեք միայն այն դեպքում, երբ որակը գերազանցում է նախորդ հայտնագործությունների որակը։",
       silentNote: "Դուք ծանուցում չեք ստանա արդեն հայտնաբերված բաշխումների համար։ Հաջորդ ստուգումը պարզապես կնշի, թե որոնք արդեն առկա են։",

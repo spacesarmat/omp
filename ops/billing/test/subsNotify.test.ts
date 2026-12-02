@@ -75,11 +75,12 @@ describe('finishNotice', () => {
     expect(back.subsFindings.a1.rows.length).toBe(2);
     expect(back.subsFindings.a1.lastSent).toBe(0);
     expect(planNotifies(back, now + 200, () => true).length).toBe(1);
-    // up to SEND_TRIES attempts, then it is dropped
+    // up to SEND_TRIES attempts, then it is dropped - the count survives between claims on its own
     let s = back;
     for (let i = 1; i < SEND_TRIES; i++) {
       const again = claimNotices(s, now + 1000 * i, () => true);
-      s = finishNotice(again.state, { ...again.list[0], tries: i }, false, now + 1000 * i);
+      expect(again.list[0].tries).toBe(i);
+      s = finishNotice(again.state, again.list[0], false, now + 1000 * i);
     }
     expect(s.subsFindings.a1.rows.length).toBe(0);
   });
@@ -109,6 +110,15 @@ describe('runSubsNotices', () => {
     expect(seen[0][1]).toContain('Раздача 1');
     expect(store.peek().subsFindings.a1.rows).toEqual([]);
     expect(store.peek().subsFindings.a1.claims).toEqual([]);
+  });
+  it('an answer with ok:false is a failure, not a delivery', async () => {
+    // sendCopied answers { ok: false, messageId: 0 } when Telegram refuses the message (limit, blocked
+    // bot, deleted account); a truthy object must not read as sent
+    const { state } = seeded();
+    const store = fakeStore(state);
+    const out = await runSubsNotices({ store, now, send: async () => ({ ok: false, messageId: 0 }) });
+    expect(out).toEqual({ sent: 0, failed: 1 });
+    expect(store.peek().subsFindings.a1.rows.length).toBe(2);
   });
   it('a failed send returns the batch and reports it', async () => {
     const { state } = seeded();

@@ -1226,7 +1226,7 @@ export const az: EnDict<typeof ru> = {
       unlinkTelegram: "Aç",
       unlinking: "Mən onu açıram…",
       telegramTitle: "Telegram",
-      telegramHint: "hesap bağlanırsa, bulunanlar Telegram\'a gelir",
+      telegramHint: "Kodu əldə etmək və abunəni bot vasitəsilə idarə etmək",
       codeFromLink: "Linkdəki kod daxil edilib – \"Qoşul\" düyməsini basın",
     },
     indexer: {
@@ -1446,7 +1446,7 @@ export const az: EnDict<typeof ru> = {
       notifyHint: "hər yeni əl üçün",
       telegram: "Telegram",
       bestBelow: "Ən yaxşı paylanma, bildiriş eşiyinin altında belə",
-      telegramHint: "Telefonun ayrı. Bot tapdıqlarını özü göndərmir",
+      telegramHint: "Telegram bağlantısı və ödənilmiş OMP abunəsi lazımdır",
       better: "Yalnız ən yüksək keyfiyyət",
       betterHint: "Yalnız keyfiyyət əvvəlki tapıntılardan yüksək olduqda hesabat verin",
       silentNote: "Artıq tapılmış paylamalar üçün bildiriş almayacaqsınız. Növbəti yoxlama sadəcə onların artıq mövcud olduğunu qeyd edəcək.",

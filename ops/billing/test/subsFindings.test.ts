@@ -73,13 +73,14 @@ describe('recordFindings', () => {
     expect(rows[0].title).toBe('t10');
     expect(rows[rows.length - 1].title).toBe('t' + (FINDINGS_CAP + 9));
   });
-  it('a switched-off subscription stops being announced', () => {
-    let s = recordFindings({}, 'acc', parseReport(report({ notifyTelegram: false })), now);
-    expect(s.subsFindings.acc.notify).toBe(false);
-    s = recordFindings(s, 'acc', parseReport(report({ notifyTelegram: true })), now + 1);
-    expect(s.subsFindings.acc.notify).toBe(false);
-    const t = recordFindings({}, 'acc', parseReport(report({ notifyTelegram: true })), now);
-    expect(t.subsFindings.acc.notify).toBe(true);
+  it('a report with the switch off cancels that subscription only', () => {
+    let s = recordFindings({}, 'acc', parseReport(report()), now);
+    s = recordFindings(s, 'acc', parseReport(report({ subscriptionId: 's2', items: [{ infohash: H2, title: 'Другая' }] })), now + 1);
+    expect(s.subsFindings.acc.rows.length).toBe(2);
+    // the phone reports the switch off (or the deletion) without items
+    const cancel = { ok: true, rows: [], notify: false, subIds: ['s1'] };
+    s = recordFindings(s, 'acc', cancel, now + 2);
+    expect(s.subsFindings.acc.rows.map((r) => r.subId)).toEqual(['s2']);
   });
 });
 
@@ -87,12 +88,25 @@ const account = (over = {}) => ({ id: 'acc', telegramId: '55', lang: 'ru', ...ov
 const state = (b) => ({ accounts: [account()], subsFindings: { acc: b } });
 
 describe('planNotifies', () => {
-  it('needs a linked Telegram, the flag on, and rows', () => {
+  it('needs a linked Telegram and rows', () => {
     const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];
-    expect(planNotifies(state({ rows, notify: true, lastSent: 0 }), now, () => true).length).toBe(1);
-    expect(planNotifies({ accounts: [{ id: 'acc' }], subsFindings: { acc: { rows, notify: true } } }, now, () => true)).toEqual([]);
-    expect(planNotifies(state({ rows, notify: false }), now, () => true)).toEqual([]);
-    expect(planNotifies(state({ rows: [], notify: true }), now, () => true)).toEqual([]);
+    expect(planNotifies(state({ rows, lastSent: 0 }), now, () => true).length).toBe(1);
+    expect(planNotifies({ accounts: [{ id: 'acc' }], subsFindings: { acc: { rows } } }, now, () => true)).toEqual([]);
+    expect(planNotifies(state({ rows: [], lastSent: 0 }), now, () => true)).toEqual([]);
+  });
+  it('one letter per subscription, not one mixed batch', () => {
+    const rows = [
+      { subId: 's1', hash: H, title: 'Первая', at: now, subQuery: 'Дюна' },
+      { subId: 's2', hash: H2, title: 'Вторая', at: now, subQuery: 'Терминатор' },
+    ];
+    const plan = planNotifies(state({ rows, lastSent: 0 }), now, () => true);
+    expect(plan.length).toBe(2);
+    expect(plan.map((p) => p.subId).sort()).toEqual(['s1', 's2']);
+    const first = plan.find((p) => p.subId === 's1');
+    expect(first.rows.map((r) => r.title)).toEqual(['Первая']);
+    // the letter is built per batch, so its heading names the subscription it comes from
+    expect(formatNotice(first.rows, 'ru')).toContain('Дюна');
+    expect(formatNotice(first.rows, 'ru')).not.toContain('Терминатор');
   });
   it('respects the send interval and the subscription state', () => {
     const rows = [{ subId: 's1', hash: H, title: 'Раздача', at: now }];

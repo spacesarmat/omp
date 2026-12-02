@@ -121,8 +121,9 @@ describe('POST /v1/subs/findings', () => {
     expect(res.status).toBe(200);
     expect(res.data).toMatchObject({ ok: true, stored: 1 });
     const b = store.peek().subsFindings.a1;
+    expect(b.rows.length).toBe(1);
     expect(b.rows[0].title).toBe('Раздача 1080p');
-    expect(b.notify).toBe(true);
+    expect(b.rows[0].subId).toBe('s1');
   });
   it('counts a repeated find as nothing new', async () => {
     const app = createApp(memoryStore(), net);
@@ -161,7 +162,7 @@ describe('POST /v1/subs/findings', () => {
     const store = memoryStore();
     const app = createApp(store, net);
     let last = { status: 0, data: null as Record<string, unknown> | null };
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 70; i++) {
       last = await call(app, 'POST', '/v1/subs/findings', {
         headers: { 'x-device-id': 'dev-1', ...TOKEN },
         body: { subscriptionId: 's1', items: [{ infohash: i.toString(16).padStart(40, '0'), title: 't' + i }] },
@@ -169,6 +170,6 @@ describe('POST /v1/subs/findings', () => {
       if (last.status === 429) break;
     }
     expect(last.status).toBe(429);
-    expect(store.peek().subsFindings.a1.rows.length).toBeLessThan(20);
+    expect(store.peek().subsFindings.a1.rows.length).toBeLessThan(70);
   });
 });

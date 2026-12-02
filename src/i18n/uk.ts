@@ -1156,7 +1156,7 @@ export const uk: typeof ru = {
       unlinkTelegram: "Відв’язати",
       unlinking: "Відв’язую…",
       telegramTitle: "Telegram",
-      telegramHint: "знайдене надійде в Telegram, якщо акаунт прив\'язано",
+      telegramHint: "Щоб отримувати код і керувати підпискою в боті",
       codeFromLink: "Код із посилання підставлено - натисніть «Підключити»",
     },
     indexer: {
@@ -1346,7 +1346,7 @@ export const uk: typeof ru = {
       notifyHint: "про кожну нову роздачу",
       telegram: "Telegram",
       bestBelow: "Найкраща роздача, навіть нижче порогу сповіщення",
-      telegramHint: "окремо від телефона. Бот знахідки сам не надсилає",
+      telegramHint: "потрібне прив\'язане Telegram і оплачена підписка OMP",
       better: "Лише найкраща якість",
       betterHint: "повідомляти, лише коли якість вища за попередні знахідки",
       silentNote: "Уже знайдені роздачі не надішлють сповіщення. Наступна перевірка лише запам’ятає, що вже є.",
