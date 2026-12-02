@@ -937,7 +937,7 @@ class OmpNativePlugin : Plugin() {
     fun takeScreenshot(call: PluginCall) {
         val view = bridge.webView
         val owner = activity
-        if (view == null || owner == null || view.width <= 0 || view.height <= 0 || view.window == null) {
+        if (view == null || owner == null || view.width <= 0 || view.height <= 0 || view.windowToken == null) {
             call.resolve(JSObject().put("data", ""))
             return
         }
@@ -948,17 +948,26 @@ class OmpNativePlugin : Plugin() {
         }
         owner.runOnUiThread {
             try {
-                val bmp = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
-                android.view.PixelCopy.request(
-                    view,
-                    bmp,
-                    { result ->
-                        val data = if (result == android.view.PixelCopy.SUCCESS) encodeScreenshot(bmp) else ""
-                        bmp.recycle()
-                        done(data)
-                    },
-                    android.os.Handler(android.os.Looper.getMainLooper()),
-                )
+                // PixelCopy has no View overload: it reads a Window, a Surface or a SurfaceView. The
+                // WebView bounds inside the window are taken as the source rectangle.
+                val where = IntArray(2)
+                view.getLocationInWindow(where)
+                val left = where[0].coerceAtLeast(0)
+                val top = where[1].coerceAtLeast(0)
+                val width = view.width
+                val height = view.height
+                if (width <= 0 || height <= 0) {
+                    done("")
+                    return@runOnUiThread
+                }
+                val rect = android.graphics.Rect(left, top, left + width, top + height)
+                val bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val listener = android.view.PixelCopy.OnPixelCopyFinishedListener { result ->
+                    val data = if (result == android.view.PixelCopy.SUCCESS) encodeScreenshot(bmp) else ""
+                    bmp.recycle()
+                    done(data)
+                }
+                android.view.PixelCopy.request(owner.window, rect, bmp, listener, android.os.Handler(android.os.Looper.getMainLooper()))
             } catch (error: Throwable) {
                 Log.w("omp.screenshot", "capture failed: ${error.javaClass.simpleName}")
                 done("")
