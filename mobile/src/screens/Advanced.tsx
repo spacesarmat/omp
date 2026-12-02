@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { sendManualReport } from '../../../src/report/crash';
 import { phoneSourceContext } from '../searchContext';
+import { native } from '../platform/native';
 import { navigate, goBack } from '../nav';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
@@ -326,7 +327,13 @@ export function ReportRow() {
             disabled={!comment.trim()}
             onClick={() => {
               const platform = typeof __DESKTOP__ !== 'undefined' && __DESKTOP__ ? 'desktop' : 'phone';
-              void sendManualReport(phoneSourceContext, platform, comment.trim(), '').then((ok) => setNote(ok ? t('settings.promoOk') : t('settings.promoBad')));
+              // Capture only when diagnostics are on. sendManualReport is the gate for the report, but
+              // grabbing the window before that check would copy screen pixels into the bridge for a
+              // report that is then refused.
+              const shot = settings.value.diagnostics === false ? Promise.resolve('') : native.takeScreenshot();
+              void shot
+                .then((pic) => sendManualReport(phoneSourceContext, platform, comment.trim(), pic))
+                .then((ok) => setNote(ok ? t('settings.promoOk') : t('settings.promoBad')));
             }}
           >
             {t('settings.reportSend')}

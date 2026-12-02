@@ -926,6 +926,84 @@ class OmpNativePlugin : Plugin() {
         call.resolve(ret)
     }
 
+    /**
+     * A JPEG of the current page for a manual report. PixelCopy is the supported way to read a
+     * hardware accelerated WebView (WebView has no public captureScreenshot in the SDK), and it must
+     * be requested from the UI thread - Capacitor runs plugin methods on the CapacitorPlugins thread.
+     * The answer is kept inside the size budget of crash.ts; any failure yields an empty string, so a
+     * screenshot never blocks the report.
+     */
+    @PluginMethod
+    fun takeScreenshot(call: PluginCall) {
+        val view = bridge.webView
+        val owner = activity
+        if (view == null || owner == null || view.width <= 0 || view.height <= 0 || view.windowToken == null) {
+            call.resolve(JSObject().put("data", ""))
+            return
+        }
+        val settled = java.util.concurrent.atomic.AtomicBoolean()
+        val done: (String) -> Unit = { data ->
+            // The listener can fire twice on some devices; a second resolve would throw.
+            if (settled.compareAndSet(false, true)) call.resolve(JSObject().put("data", data))
+        }
+        owner.runOnUiThread {
+            try {
+                // PixelCopy has no View overload: it reads a Window, a Surface or a SurfaceView. The
+                // WebView bounds inside the window are taken as the source rectangle.
+                val where = IntArray(2)
+                view.getLocationInWindow(where)
+                val left = where[0].coerceAtLeast(0)
+                val top = where[1].coerceAtLeast(0)
+                val width = view.width
+                val height = view.height
+                if (width <= 0 || height <= 0) {
+                    done("")
+                    return@runOnUiThread
+                }
+                val rect = android.graphics.Rect(left, top, left + width, top + height)
+                val bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val listener = android.view.PixelCopy.OnPixelCopyFinishedListener { result ->
+                    val data = if (result == android.view.PixelCopy.SUCCESS) encodeScreenshot(bmp) else ""
+                    bmp.recycle()
+                    done(data)
+                }
+                android.view.PixelCopy.request(owner.window, rect, bmp, listener, android.os.Handler(android.os.Looper.getMainLooper()))
+            } catch (error: Throwable) {
+                Log.w("omp.screenshot", "capture failed: ${error.javaClass.simpleName}")
+                done("")
+            }
+        }
+    }
+
+    private fun encodeScreenshot(bmp: android.graphics.Bitmap): String {
+        // crash.ts drops the picture above CRASH_SHOT_LIMIT and keeps the whole form under 240000
+        // encoded bytes, so the payload has to leave the plugin inside that budget.
+        val charLimit = 55_000
+        val scale = if (bmp.width > 480) 480f / bmp.width else 1f
+        val scaled = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * scale).toInt().coerceAtLeast(1),
+                (bmp.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            bmp
+        }
+        var quality = 40
+        var bytes = ByteArray(0)
+        while (quality >= 20) {
+            val buf = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, buf)
+            bytes = buf.toByteArray()
+            if (bytes.size * 4 / 3 + 30 <= charLimit) break
+            quality -= 10
+        }
+        if (scaled !== bmp) scaled.recycle()
+        if (bytes.size * 4 / 3 + 30 > charLimit) return ""
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
     companion object {
         internal val NOT_SUPPORTED: String get() = I18n.s("plugin.notSupported")
         internal val START_FAILED: String get() = I18n.s("ts.startFailed")

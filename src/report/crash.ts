@@ -12,6 +12,10 @@ const RECENT = 'omp.crashRecent';
 const MAX_QUEUE = 20;
 const MAX_RECENT = 10;
 const HOUR = 60 * 60 * 1000;
+/** Largest picture we even try to attach; the server keeps 120000 characters, the form must stay smaller. */
+const CRASH_SHOT_LIMIT = 60000;
+/** Estimated form-encoded ceiling for /v1/crash; billing reads the body with a 256 KiB cap. */
+const CRASH_BODY_LIMIT = 240000;
 
 export type CrashReport = {
   kind: string;
@@ -55,6 +59,49 @@ function scrubStack(stack: string): string {
   return text.length > 4000 ? text.slice(0, 4000) : text;
 }
 
+/** Characters encodeURIComponent leaves alone; everything else costs three bytes as %XX. */
+const WIRE_SAFE = /[A-Za-z0-9\-_.!~*'()]/;
+
+/**
+ * Size of a string once form encoded, counted by hand. encodeURIComponent throws URIError on a lone
+ * surrogate, and the supported old engines (Chrome 61, WebView 66) leave a half of a split emoji in
+ * text, so a size estimate must never be able to lose the report it measures.
+ */
+export function wireBytes(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) {
+      n += WIRE_SAFE.test(text[i]) ? 1 : 3;
+    } else if (c < 0x800) {
+      n += 6;
+    } else if (c >= 0xd800 && c <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 12;
+        i++;
+      } else {
+        n += 9;
+      }
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      n += 9;
+    } else {
+      n += 9;
+    }
+  }
+  return n;
+}
+
+/** Tail slice that cannot end on half of a surrogate pair. */
+function tail(text: string, take: number): string {
+  let out = text.slice(Math.max(0, text.length - take));
+  const first = out.charCodeAt(0);
+  if (first >= 0xdc00 && first <= 0xdfff) out = out.slice(1);
+  const last = out.charCodeAt(out.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+  return out;
+}
+
 export function buildCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }): CrashReport {
   const message = scrub(part.message || '').slice(0, 500);
   const stack = scrubStack(part.stack || '');
@@ -63,14 +110,44 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
     .map((e) => e.l + ' ' + e.a + ' ' + e.x)
     .join('\n')
     .slice(0, 60000);
+  let screenshot = part.screenshot && part.screenshot.length <= CRASH_SHOT_LIMIT ? part.screenshot : '';
+  let keptLogs = logs;
+  const cost = (shot: string, logText: string) =>
+    wireBytes(
+      JSON.stringify({
+        kind: part.kind,
+        message,
+        stack,
+        logs: logText,
+        crumbs: crumbs.slice(),
+        comment: scrub(part.comment || '').slice(0, 1000),
+        screenshot: shot,
+        version: APP_VERSION,
+        platform: part.platform,
+      }),
+    );
+  // billing reads /v1/crash with a 256 KiB body cap, and Cyrillic costs up to 9 bytes per character
+  // once form encoded. Without this bound the whole report (not only the picture) is rejected by the
+  // server, the queue never drains and every later report queues up behind it.
+  if (screenshot && cost(screenshot, keptLogs) > CRASH_BODY_LIMIT) screenshot = '';
+  if (cost(screenshot, keptLogs) > CRASH_BODY_LIMIT) {
+    let lo = 0;
+    let hi = keptLogs.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (cost(screenshot, tail(keptLogs, mid)) <= CRASH_BODY_LIMIT) lo = mid;
+      else hi = mid - 1;
+    }
+    keptLogs = tail(keptLogs, lo);
+  }
   return {
     kind: part.kind,
     message,
     stack,
-    logs,
+    logs: keptLogs,
     crumbs: crumbs.slice(),
     comment: scrub(part.comment || '').slice(0, 1000),
-    screenshot: part.screenshot && part.screenshot.length <= 120000 ? part.screenshot : '',
+    screenshot,
     version: APP_VERSION,
     platform: part.platform,
     at: Date.now(),
@@ -81,14 +158,28 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
 function readQueue(): CrashReport[] {
   const raw = loadJson<unknown>(KEY, [], Array.isArray);
   if (!Array.isArray(raw)) return [];
-  return raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  const list = raw.filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
+  if (settings.value.diagnostics === false && list.some((r) => r.screenshot)) {
+    // Turning diagnostics off must not leave a screenshot of the user's screen on the device waiting
+    // for the switch to come back on. Text reports stay queued; pixels do not. Done on every read, so
+    // no caller has to remember to flush first.
+    saveJson(
+      KEY,
+      list.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r)),
+    );
+    return list.map((r) => (r.screenshot ? { ...r, screenshot: '' } : r));
+  }
+  return list;
 }
 
 /** Bounded local history that survives a successful upload, so the on-device export always has the last reports. */
 function pushRecent(report: CrashReport): void {
   const raw = loadJson<unknown>(RECENT, [], Array.isArray);
   const list = (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
-  saveJson(RECENT, list.concat([report]).slice(-MAX_RECENT));
+  // The picture is for the server report only. The on-device export never reads it, so keeping it
+  // here would store a screenshot of the user's screen in local history for no purpose.
+  const copy: CrashReport = report.screenshot ? { ...report, screenshot: '' } : report;
+  saveJson(RECENT, list.concat([copy]).slice(-MAX_RECENT));
 }
 
 export function queueCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }, now = Date.now()): CrashReport | null {
@@ -135,7 +226,13 @@ function drain(ctx: () => SourceContext): Promise<boolean> {
   const queued = readQueue();
   if (!queued.length) return Promise.resolve(true);
   const report = queued[0];
-  return withDeviceToken(ctx(), (headers) => billingPost(ctx(), '/v1/crash', crashBody(report, true), { headers, timeoutMs: 12000 }))
+  type PostResult = Awaited<ReturnType<typeof billingPost>>;
+  return withDeviceToken(ctx(), (headers) => {
+      // The token step can await a network refresh, and diagnostics may have been switched off while
+      // it was in flight. Nothing is sent then - and status 0 keeps the report queued as before.
+      if (settings.value.diagnostics === false) return Promise.resolve({ status: 0 } as PostResult);
+      return billingPost(ctx(), '/v1/crash', crashBody(report, true), { headers, timeoutMs: 12000 });
+    })
     .then((res) => {
       if (res.status !== 200) return false;
       dropReport(report);

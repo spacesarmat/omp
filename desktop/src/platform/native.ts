@@ -121,6 +121,9 @@ export function createDesktopNative(bridge: DesktopBridge = createBridge()): Des
     takePendingAudioOpen: async () => null,
     takePendingMagnet: async () => null,
     takeNativeCrashes: async () => '',
+    // No window capture here: the desktop build reports text only. A capture would need a Tauri
+    // screenshot command, and the report must not wait for one that does not exist.
+    takeScreenshot: async () => '',
     takePendingUpdateResult: () => updateApi.takePendingUpdateResult(),
     deviceAbiKey: async () => null,
     canInstallApks: async () => bridge.invoke<boolean>('update_supported'),

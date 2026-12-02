@@ -6,6 +6,8 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
+- [phone] A manual problem report now attaches a screenshot of the current screen, so what the user saw becomes visible. The picture is sent only together with enabled diagnostics
+- [tech] The Crashes admin screen shows the attached screenshot for the case that has one; frames that are not a real PNG or JPEG are never served
 - [tech] The VPS stack pins its own TorrServer image to MatriX.152 (digest in ops/vps/docker-compose.yml)
 - Desktop: on macOS and Linux the local server screen shows the TorrServer version of that platform instead of the Windows one. The platforms are pinned to different builds, and the app always reported the Windows version
 

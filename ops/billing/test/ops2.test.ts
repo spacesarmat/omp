@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import { emptyState } from '../src/state.mjs';
 import { createPromo, redeemPromo } from '../src/logic.mjs';
-import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, ingestCrash, setCrashStatus } from '../src/crashIn.mjs';
+import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashShotBytes, ingestCrash, setCrashStatus } from '../src/crashIn.mjs';
 import { deviceKey } from '../src/desk.mjs';
 import { verifyDump } from '../src/pgBackup.mjs';
 
@@ -113,6 +113,119 @@ describe('promo, crashes, beta, backup list', () => {
     expect(crashAffectedUsers(withDevice.group, registry, [{ id: 'a1', telegramId: '77' }])).toEqual([{ deviceId: key.slice(0, 8), accountId: 'a1', who: '77', lastSeenAt: 25 }]);
     expect(crashAffectedUsers(withDevice.group, new Map(), [{ id: 'a1' }])).toEqual([]);
     expect(crashAffectedUsers(withDevice.group, null, [])).toEqual([]);
+  });
+
+  it('serves a stored screenshot only when it really is an image', () => {
+    const pngWith = (w: number, h: number, idat: boolean) =>
+      'data:image/png;base64,' +
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from([0, 0, 0, 13]),
+        Buffer.from('IHDR'),
+        Buffer.from([0, 0, 0, w, 0, 0, 0, h, 8, 0, 0, 0, 0]),
+        Buffer.alloc(4),
+        ...(idat ? [Buffer.from([0, 0, 0, 2]), Buffer.from('IDAT'), Buffer.from([1, 2]), Buffer.alloc(4)] : []),
+        Buffer.from([0, 0, 0, 0]),
+        Buffer.from('IEND'),
+        Buffer.alloc(4),
+      ]).toString('base64');
+    // Byte length alone does not bound decoding: a small file can describe a huge canvas.
+    const jpegSized = (h: number, w: number) =>
+      'data:image/jpeg;base64,' +
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, (h >> 8) & 0xff, h & 0xff, (w >> 8) & 0xff, w & 0xff, 0x01, 0x11, 0x00]),
+        Buffer.from([0xff, 0xfe, 0x00, 0x08]),
+        Buffer.from('filler!!'),
+        Buffer.from([0xff, 0xd9]),
+      ]).toString('base64');
+    const png = pngWith(1, 1, true);
+    // A real 160-byte JPEG: APP0, DQT, SOF0, DHT, SOS with scan data and EOI. Headers alone are not a
+    // picture, so the previous header-only fixture moved to the negative cases below.
+    const realJpeg = () =>
+      Buffer.from(
+        '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
+        'base64',
+      );
+    const jpegUrl = (b: Buffer) => 'data:image/jpeg;base64,' + b.toString('base64');
+    const jpegResized = (h: number, w: number) => {
+      const b = realJpeg();
+      for (let i = 2; i + 9 < b.length; i++) {
+        if (b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) {
+          b.writeUInt16BE(h, i + 5);
+          b.writeUInt16BE(w, i + 7);
+          break;
+        }
+      }
+      return jpegUrl(b);
+    };
+    const jpeg = jpegUrl(realJpeg());
+    // FF fill bytes before a marker code are legal, and libjpeg-turbo skips them.
+    const head = realJpeg();
+    const jpegFilled = jpegUrl(Buffer.concat([head.slice(0, 2), Buffer.from([0xff, 0xff]), head.slice(3)]));
+    const shot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: png }, 40);
+    const id = shot.group.id;
+    const detail = crashDetail(shot.state, id);
+    expect(detail.occurrences[0].shot).toBe(true);
+    const reportId = detail.occurrences[0].id;
+    expect(crashShotBytes(shot.state, id, reportId)).toMatchObject({ type: 'image/png' });
+
+    const jpg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: jpeg }, 41);
+    expect(crashShotBytes(jpg.state, jpg.group.id, crashDetail(jpg.state, jpg.group.id).occurrences[0].id).type).toBe('image/jpeg');
+
+    const filledShot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegFilled }, 49);
+    expect(crashShotBytes(filledShot.state, filledShot.group.id, crashDetail(filledShot.state, filledShot.group.id).occurrences[0].id).type).toBe('image/jpeg');
+
+    // Byte length alone does not bound decoding: a small file can describe a huge canvas.
+    const sizedOk = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegResized(640, 480) }, 47);
+    expect(crashShotBytes(sizedOk.state, sizedOk.group.id, crashDetail(sizedOk.state, sizedOk.group.id).occurrences[0].id).type).toBe('image/jpeg');
+    for (const [name, dims] of [
+      ['side too long', [400, 9000]],
+      ['too many pixels', [8000, 8000]],
+    ] as [string, number[]][]) {
+      const st = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: jpegResized(dims[0], dims[1]) }, 48);
+      expect(crashShotBytes(st.state, st.group.id, crashDetail(st.state, st.group.id).occurrences[0].id), name).toBeNull();
+    }
+
+    // Marker segments without SOS carry no pixels, the JPEG analogue of a PNG without IDAT.
+    const headerOnly =
+      'data:image/jpeg;base64,' +
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x02, 0x00, 0x03, 0x01, 0x11, 0x00]),
+        Buffer.from([0xff, 0xfe, 0x00, 0x08]),
+        Buffer.from('filler!!'),
+        Buffer.from([0xff, 0xd9]),
+      ]).toString('base64');
+    const headless = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: headerOnly }, 50);
+    expect(crashShotBytes(headless.state, headless.group.id, crashDetail(headless.state, headless.group.id).occurrences[0].id)).toBeNull();
+
+    // Well-formed chunks but no pixels: not an image a browser can show.
+    for (const [name, broken] of [
+      ['zero size', pngWith(0, 0, true)],
+      ['no IDAT', pngWith(1, 1, false)],
+    ] as [string, string][]) {
+      const st = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: broken }, 46);
+      expect(crashShotBytes(st.state, st.group.id, crashDetail(st.state, st.group.id).occurrences[0].id), name).toBeNull();
+    }
+
+    // Bytes that are not a picture never leave the server as one.
+    const text = 'data:image/png;base64,' + Buffer.from('not an image at all, just text here').toString('base64');
+    const bad = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: text }, 42);
+    expect(crashShotBytes(bad.state, bad.group.id, crashDetail(bad.state, bad.group.id).occurrences[0].id)).toBeNull();
+
+    const svg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: 'data:image/svg+xml;base64,AAAA' }, 43);
+    expect(crashShotBytes(svg.state, svg.group.id, crashDetail(svg.state, svg.group.id).occurrences[0].id)).toBeNull();
+
+    // Right signature, no structure: served as an image this would be a broken picture in the dialog.
+    const fake =
+      'data:image/png;base64,' +
+      Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 0x41)]).toString('base64');
+    const fak = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: fake }, 45);
+    expect(crashShotBytes(fak.state, fak.group.id, crashDetail(fak.state, fak.group.id).occurrences[0].id)).toBeNull();
+
+    // No screenshot at all: the case is reported as such instead of an empty image.
+    const bare = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n' }, 44);
+    expect(crashDetail(bare.state, bare.group.id).occurrences[0].shot).toBe(false);
+    expect(crashShotBytes(bare.state, bare.group.id, crashDetail(bare.state, bare.group.id).occurrences[0].id)).toBeNull();
   });
 
   it('puts a stable share of devices into the beta and lists telegram audiences', () => {

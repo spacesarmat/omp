@@ -189,12 +189,110 @@ export function crashReport(state, groupId, reportId) {
 export function crashDetail(state, id) {
   const group = (state.crashGroups || []).find((g) => g.id === id) || null;
   if (!group) return { group: null, occurrences: [] };
-  const have = new Set((state.crashReports || []).filter((r) => r.groupId === id).map((r) => r.id));
+  const stored = new Map((state.crashReports || []).filter((r) => r.groupId === id).map((r) => [r.id, r]));
   const occurrences = (group.occurrences || [])
     .slice()
     .reverse()
-    .map((o) => ({ id: o.id, at: o.at, version: o.version, platform: o.platform, device: o.device, kind: o.kind, full: have.has(o.id) }));
+    .map((o) => {
+      const report = stored.get(o.id);
+      return {
+        id: o.id,
+        at: o.at,
+        version: o.version,
+        platform: o.platform,
+        device: o.device,
+        kind: o.kind,
+        full: !!report,
+        shot: !!(report && report.screenshot),
+      };
+    });
   return { group, occurrences };
+}
+
+/**
+ * Height, width and the presence of a start-of-scan segment from a JPEG. Hints from libjpeg-turbo: any
+ * number of 0xFF fill bytes may precede a marker code, and a file without SOS carries no pixel data,
+ * so it cannot be shown even though its header looks correct.
+ * @returns {{w: number, h: number}|null}
+ */
+function jpegInfo(buf) {
+  let i = 2;
+  let w = 0;
+  let h = 0;
+  while (i + 1 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    while (i + 1 < buf.length && buf[i + 1] === 0xff) i++;
+    const marker = buf[i + 1];
+    // 0x00 is a stuffed byte inside the scan, D0-D7 are RST markers, C0 is SOI itself.
+    if (marker === 0x00 || marker === 0x01 || marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2;
+      continue;
+    }
+    if (marker === 0xda) return w > 0 && h > 0 ? { w, h } : null;
+    if (i + 9 >= buf.length) return null;
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) return null;
+    // C0..CF except C4 (DHT), C8 (JPG) and CC (DAC) are start-of-frame segments.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      h = buf.readUInt16BE(i + 5);
+      w = buf.readUInt16BE(i + 7);
+    }
+    i += 2 + len;
+  }
+  return null;
+}
+
+/** Decoded pixel budget for an untrusted image that an administrator's browser has to render. */
+const SHOT_MAX_PIXELS = 20 * 1000 * 1000;
+const SHOT_MAX_SIDE = 8192;
+
+function withinBudget(w, h) {
+  return w > 0 && h > 0 && w <= SHOT_MAX_SIDE && h <= SHOT_MAX_SIDE && w * h <= SHOT_MAX_PIXELS;
+}
+/**
+ * A stored screenshot as image bytes. The field is a data URL from the device, so nothing is served
+ * before the payload actually decodes to a PNG or a JPEG within the pixel budget: an admin page must
+ * not render arbitrary bytes or an image of an absurd size that the phone sent.
+ * @returns {{buf: Buffer, type: string}|null}
+ */
+export function crashShotBytes(state, groupId, reportId) {
+  const rows = (state.crashReports || []).filter((r) => r.groupId === groupId && (!reportId || r.id === reportId));
+  const report = rows.slice(-1)[0];
+  const raw = report && report.screenshot ? String(report.screenshot) : '';
+  const m = raw.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  const body = m[2];
+  if (body.length > 120000) return null;
+  let buf;
+  try {
+    buf = Buffer.from(body, 'base64');
+  } catch {
+    return null;
+  }
+  if (!buf || buf.length < 24) return null;
+  // Bound the decoded payload too: the browser has to decode what it is given, and an image of an
+  // absurd size costs the admin page even when the stored text was within limits.
+  if (buf.length > 90000) return null;
+  // Signature alone is not enough: bytes that only start like an image would be served as one and the
+  // admin would see a broken picture. PNG needs its full 8-byte signature, IHDR first with non-zero
+  // dimensions, at least one IDAT (a PNG without pixel data is not an image) and an IEND trailer;
+  // JPEG needs SOI followed by a marker segment and an EOI trailer.
+  const png =
+    buf.readUInt32BE(0) === 0x89504e47 &&
+    buf.readUInt32BE(4) === 0x0d0a1a0a &&
+    buf.toString('latin1', 12, 16) === 'IHDR' &&
+    buf.includes('IDAT', 0, 'latin1') &&
+    buf.includes('IEND', buf.length - 16, 'latin1');
+  if (png && withinBudget(buf.readUInt32BE(16), buf.readUInt32BE(20))) return { buf, type: 'image/png' };
+  const jpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff && buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
+  if (jpeg) {
+    const dims = jpegInfo(buf);
+    if (dims && withinBudget(dims.w, dims.h)) return { buf, type: 'image/jpeg' };
+  }
+  return null;
 }
 
 /** Accounts behind a group's device keys, through the same registry the devices tab uses. */

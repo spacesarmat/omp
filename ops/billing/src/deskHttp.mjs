@@ -32,7 +32,7 @@ import {
 } from './desk.mjs';
 import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
 import { copyRecipient } from './bot.mjs';
-import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
+import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, crashShotBytes, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
 import { monitorEnv } from './monitorChecks.mjs';
 import { probeAllServices } from './services.mjs';
 
@@ -109,6 +109,7 @@ function want(path) {
     path === '/admin/api/crashes/draft' ||
     path === '/admin/api/crashes/reports' ||
     path === '/admin/api/crashes/users' ||
+    path === '/admin/api/crashes/shot' ||
     path === '/admin/api/broadcast/preview' ||
     path === '/admin/api/broadcast/send' ||
     path === '/admin/api/logins' ||
@@ -142,6 +143,7 @@ export async function handleDesk(ctx) {
   if (req.method === 'GET' && path === '/admin/api/crashes/draft') return sendCrashDraft(ctx);
   if (req.method === 'GET' && path === '/admin/api/crashes/reports') return sendCrashReports(ctx);
   if (req.method === 'GET' && path === '/admin/api/crashes/users') return sendCrashUsers(ctx);
+  if (req.method === 'GET' && path === '/admin/api/crashes/shot') return sendCrashShot(ctx);
   if (req.method === 'GET' && path === '/admin/api/logins') return sendLogins(ctx);
   if (req.method !== 'POST') {
     ctx.json(res, 405, { ok: false, error: 'method' });
@@ -655,8 +657,27 @@ async function sendCrashLog(ctx) {
   return true;
 }
 
-async function sendCrashDraft(ctx) {
+/** The picture of one report, only if it really decodes to PNG or JPEG. Never a text page. */
+async function sendCrashShot(ctx) {
   const id = ctx.url.searchParams.get('id') || '';
+  const reportId = ctx.url.searchParams.get('reportId') || '';
+  const state = await ctx.store.read();
+  // ctx.readOnly is a property of the whole deployment, not of the signed-in person: the identity
+  // check is the same role gate the POST routes use. Readers keep the crash text, never screen pixels.
+  if (ctx.readOnly || roleOf(state.settings, ctx.adminOf(ctx.req)) !== 'full') {
+    ctx.json(ctx.res, 403, { ok: false, error: 'reader' });
+    return true;
+  }
+  const shot = crashShotBytes(state, id, reportId);
+  if (!shot) {
+    ctx.send(ctx.res, 404, 'нет снимка', { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    return true;
+  }
+  ctx.send(ctx.res, 200, shot.buf, { 'content-type': shot.type, 'cache-control': 'no-store' });
+  return true;
+}
+
+async function sendCrashDraft(ctx) {  const id = ctx.url.searchParams.get('id') || '';
   const state = await ctx.store.read();
   const group = (state.crashGroups || []).find((g) => g.id === id);
   ctx.json(ctx.res, 200, { ok: !!group, text: crashDraft(group) });

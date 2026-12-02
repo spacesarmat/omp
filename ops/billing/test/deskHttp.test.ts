@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/server.mjs';
 import { emptyState } from '../src/state.mjs';
-import { issueCliAdminLogin } from '../src/logic.mjs';
+import { issueCliAdminLogin, startAdminPanelLogin, confirmAdminPanelLogin } from '../src/logic.mjs';
 import { rememberPreview, resetDeskHttp } from '../src/deskHttp.mjs';
 
 function memoryStore() {
@@ -268,6 +268,74 @@ describe('desk http', () => {
     expect(missing.data?.ok).toBe(false);
     const anon = await call(app, 'GET', '/admin/api/crashes/reports?id=' + boom.id);
     expect(anon.status).toBe(401);
+  });
+
+  it('serves a crash screenshot as an image and never as anything else', async () => {
+    resetDeskHttp();
+    const store = memoryStore();
+    const issued = await store.update((s) => issueCliAdminLogin(s, { now: Date.now() }));
+    const app = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }));
+    const once = await call(app, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((issued as { token: string }).token)));
+    const cookie = String(once.headers['set-cookie'] || '');
+    const png =
+      'data:image/png;base64,' +
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from([0, 0, 0, 13]),
+        Buffer.from('IHDR'),
+        Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]),
+        Buffer.alloc(4),
+        Buffer.from([0, 0, 0, 2]),
+        Buffer.from('IDAT'),
+        Buffer.from([1, 2]),
+        Buffer.alloc(4),
+        Buffer.from([0, 0, 0, 0]),
+        Buffer.from('IEND'),
+        Buffer.alloc(4),
+      ]).toString('base64');
+    await call(app, 'POST', '/v1/crash', {
+      headers: { 'x-device-id': 'dev-shot' },
+      body: { diagnostics: '1', payload: JSON.stringify({ message: 'shot crash', stack: 'at a\n', version: '1.2.0', platform: 'phone', screenshot: png }) },
+    });
+    const list = await call(app, 'GET', '/admin/api/crashes', { cookie });
+    const group = (list.data?.groups as { id: string; title: string }[]).find((g) => g.title === 'shot crash')!;
+    const reports = await call(app, 'GET', '/admin/api/crashes/reports?id=' + group.id, { cookie });
+    const occ = (reports.data?.occurrences as { id: string; shot: boolean }[])[0];
+    expect(occ.shot).toBe(true);
+
+    const img = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie });
+    expect(img.status).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect(img.headers['cache-control']).toBe('no-store');
+    // The magic-byte check lives in the crashShotBytes unit test: this mock res stores chunks as text,
+    // so it cannot assert binary fidelity.
+    expect(String(img.body).length).toBeGreaterThan(0);
+
+    // A group without a picture answers 404 instead of an empty image or an HTML page.
+    const miss = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=absent', { cookie });
+    expect(miss.status).toBe(404);
+    const anon = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id);
+    expect(anon.status).toBe(401);
+
+    // A reader account on a normal deployment may read the crash text but must not download screen
+    // pixels. ctx.readOnly is a deployment flag, so the role behind the session is what is checked.
+    const started = await store.update((s) => startAdminPanelLogin(s, { now: Date.now() }));
+    const token = (started as { token: string }).token;
+    await store.update((s) => confirmAdminPanelLogin(s, { token, telegramId: '55', now: Date.now() }));
+    const panel = await call(app, 'GET', '/admin/login/telegram/status?token=' + encodeURIComponent(token));
+    const readerCookie = String(panel.headers['set-cookie'] || '').split(';')[0];
+    expect(readerCookie).toContain('omp_admin=');
+    const readerShot = await call(app, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: readerCookie });
+    expect(readerShot.status).toBe(403);
+    const readerLog = await call(app, 'GET', '/admin/api/crashes/log?id=' + group.id, { cookie: readerCookie });
+    expect(readerLog.status).toBe(200);
+
+    // The deployment-wide read-only mode keeps blocking the route as well.
+    const roIssued = await store.update((s) => issueCliAdminLogin(s, { now: Date.now() }));
+    const roApp = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }), { readOnly: true });
+    const roOnce = await call(roApp, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((roIssued as { token: string }).token)));
+    const roShot = await call(roApp, 'GET', '/admin/api/crashes/shot?id=' + group.id + '&reportId=' + occ.id, { cookie: String(roOnce.headers['set-cookie'] || '') });
+    expect(roShot.status).toBe(403);
   });
 
   it('records the signed-in admin on a credit', async () => {
