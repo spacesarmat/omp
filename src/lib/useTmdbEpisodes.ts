@@ -66,7 +66,9 @@ export function useTmdbEpisodes(tor: Torrent | null | undefined, seasons: number
         // failed to load (seasonEpisodes answers {}) must not erase the names read from storage
         const merged = mergeSeasonEpisodes(seeded[n] || {}, m);
         if (hash) rememberSeasonNames(hash, n, merged, at);
-        setEps((cur) => ({ ...cur, [n]: merged }));
+        // the answer belongs to the language it was asked in: it is stored whatever happens, but shown
+        // only while that language is still the one on screen
+        if (lang.peek() === at) setEps((cur) => ({ ...cur, [n]: merged }));
       });
     });
     return () => {

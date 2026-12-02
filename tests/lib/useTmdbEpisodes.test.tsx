@@ -84,3 +84,23 @@ describe('useTmdbEpisodes', () => {
     expect(cachedEpisodeName(tor.hash, 1, 1)).toBe('Начало');
   });
 });
+describe('a late season answer of another language', () => {
+  it('stores it, but does not show it on the screen that switched away', async () => {
+    vi.useFakeTimers();
+    const fresh = pendingSeason();
+    vi.mocked(seasonEpisodes).mockReturnValue(fresh.promise);
+    await mountSeason();
+    expect(host.textContent).toBe('Пилот / Переправа');
+
+    applyLanguageSetting('en');
+    await act(async () => fresh.resolve({ 1: ep(1, 'Начало'), 2: ep(2, 'Переправа заново') }));
+    // the screen speaks English now: the Russian answer must not appear on it
+    expect(host.textContent || '').not.toContain('Начало');
+    expect(host.textContent || '').not.toContain('Переправа заново');
+
+    vi.advanceTimersByTime(1100);
+    const stored = JSON.parse(localStorage.getItem(KEY) || '{}');
+    expect(stored.ru['show:1:1']).toBe('Начало');
+    expect(stored.en === undefined || stored.en['show:1:1'] === undefined).toBe(true);
+  });
+});
