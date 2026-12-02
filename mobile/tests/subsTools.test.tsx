@@ -391,8 +391,9 @@ describe('«Проверить сейчас» for one subscription', () => {
   it('finds that never reached storage are a broken check, not a success', async () => {
     const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
     await mountSub(s.id);
-    // the run reports one find, the write was refused (saveJson swallows it): the store stays empty
-    checkMock.mockResolvedValueOnce({ sub: s, findings: [finding(s.id, 'n1', 'Дюна 2160p')], first: false, answered: ['rutor'], failed: [] });
+    const f = finding(s.id, 'n1', 'Дюна 2160p');
+    // the run reports one find, the store refused the write (saveJson swallows it): checkSubscription says it is lost
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [f], lost: [f], first: false, answered: ['rutor'], failed: [] });
     click(el.querySelector('[data-check-sub]'));
     await flush();
     expect(toast.value).toBe('Проверка не завершилась - попробуй ещё раз');

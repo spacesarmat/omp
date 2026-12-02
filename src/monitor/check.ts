@@ -7,7 +7,7 @@ import type { Source, SourceContext, SourceResult } from '../sources/types';
 import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from './match';
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
-import { addFindings, bestRank, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
+import { addFindings, bestRank, findingsOf, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
 import { reportFindings } from './subsReport';
 import type { Finding, Subscription } from './types';
 
@@ -47,6 +47,12 @@ export interface SubCheckResult {
   /** Source ids that answered / failed. No answer at all leaves the seen keys untouched. */
   answered: string[];
   failed: string[];
+  /**
+   * Findings this run reported that are not in the store (a refused write is swallowed by saveJson, or the list
+   * cap pushed the newest out). Their keys stay unseen, so the next check reports them again, and nothing is
+   * announced over Telegram for them. Empty or missing: everything landed.
+   */
+  lost?: Finding[];
 }
 
 export interface CheckResult {
@@ -154,10 +160,19 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       if (sub.better) fresh = bestOnly(sub.id, fresh, matched.filter((r) => !isNew(r)));
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
       addFindings(base.findings);
+      // the store keeps the stamp of the run that wrote it: a finding whose key and time are not there did not
+      // land (a full storage, the list cap). It stays unseen so the next check finds it again, and it is not
+      // announced over Telegram - billing would claim a release nobody can see
+      const kept = findingsOf(sub.id);
+      base.lost = base.findings.filter((f) => !kept.some((x) => x.key === f.key && x.at === f.at));
       // billing announces them in Telegram when the person turned the switch on for this subscription
-      if (sub.notifyTelegram === true) void reportFindings(ctx, sub, base.findings);
+      if (sub.notifyTelegram === true && !base.lost.length) void reportFindings(ctx, sub, base.findings);
     }
-    rememberSeen(sub.id, matched.map(seenEntry), out.answered);
+    const lostEntry: { [e: string]: true } = {};
+    (base.lost || []).forEach((f) => {
+      lostEntry[seenEntry(f.result)] = true;
+    });
+    rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently
     if (sub.better) {
       rememberBestRank(sub.id, topRank(matched));

@@ -4,7 +4,7 @@ import { signal } from '@preact/signals';
 import { t, type Key } from '../../../src/i18n';
 import { loadJson, saveJson } from '../../../src/store/storage';
 import { checkSubscription } from '../../../src/monitor/check';
-import { getSubscription, loadFound, findingsOf } from '../../../src/monitor/subs';
+import { getSubscription, loadFound } from '../../../src/monitor/subs';
 import { FREE_SUBS_MAX, isSubPaused } from '../../../src/monitor/limit';
 import { BETTER_ID, EPISODES_ID, type Finding, type Subscription } from '../../../src/monitor/types';
 import { qualityOf } from '../../../src/sources/view';
@@ -190,12 +190,11 @@ export function checkSubNow(id: string): Promise<void> {
       const answered = r.answered.length > 0;
       // what the run did decides, not the connection at its end: the network can drop while the last source is
       // still running, and an answered run really did check
-      // a refused write is swallowed by saveJson, so a run can report finds that never landed; the newest one
-      // missing from the store means the check did not finish
-      const landed = !r.findings.length || findingsOf(id).some((f) => f.key === r.findings[0].key);
-      if (answered && landed) rememberCheck(id, Date.now());
+      // lost: the store refused the write (saveJson swallows it), so those releases are not even visible yet
+      const lost = (r.lost || []).length > 0;
+      if (answered && !lost) rememberCheck(id, Date.now());
       reloadMonitor();
-      if (!landed) showToast(t('monitor.sub.checkError'));
+      if (lost) showToast(t('monitor.sub.checkError'));
       else if (!answered) showToast(offline() ? t('common.offlineTitle') : t('news.noAnswerLater'));
       else if (r.first) showToast(t('news.subFirstCheck'));
       else showToast(r.findings.length ? t('monitor.foundNew', { n: r.findings.length }) : t('monitor.noNew'));
