@@ -116,8 +116,20 @@ describe('promo, crashes, beta, backup list', () => {
   });
 
   it('serves a stored screenshot only when it really is an image', () => {
-    const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 7)]).toString('base64');
-    const jpeg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24, 9)]).toString('base64');
+    const pngBody = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from([0, 0, 0, 13]),
+      Buffer.from('IHDR'),
+      Buffer.alloc(13),
+      Buffer.alloc(4),
+      Buffer.from([0, 0, 0, 0]),
+      Buffer.from('IEND'),
+      Buffer.alloc(4),
+    ]).toString('base64');
+    const png = 'data:image/png;base64,' + pngBody;
+    const jpeg =
+      'data:image/jpeg;base64,' +
+      Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.alloc(16, 7), Buffer.from([0xff, 0xd9])]).toString('base64');
     const shot = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', version: '1.0.0', platform: 'phone', screenshot: png }, 40);
     const id = shot.group.id;
     const detail = crashDetail(shot.state, id);
@@ -135,6 +147,13 @@ describe('promo, crashes, beta, backup list', () => {
 
     const svg = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: 'data:image/svg+xml;base64,AAAA' }, 43);
     expect(crashShotBytes(svg.state, svg.group.id, crashDetail(svg.state, svg.group.id).occurrences[0].id)).toBeNull();
+
+    // Right signature, no structure: served as an image this would be a broken picture in the dialog.
+    const fake =
+      'data:image/png;base64,' +
+      Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 0x41)]).toString('base64');
+    const fak = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n', screenshot: fake }, 45);
+    expect(crashShotBytes(fak.state, fak.group.id, crashDetail(fak.state, fak.group.id).occurrences[0].id)).toBeNull();
 
     // No screenshot at all: the case is reported as such instead of an empty image.
     const bare = ingestCrash(emptyState(), { message: 'boom', stack: 'at a\n' }, 44);

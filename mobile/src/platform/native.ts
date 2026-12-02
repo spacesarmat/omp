@@ -992,7 +992,9 @@ export const native: OmpNativeApi = {
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
       ]);
       const data = r && r.data ? String(r.data) : '';
-      return data.startsWith('data:image/') && data.length <= 120000 ? data : '';
+      // Matches CRASH_SHOT_LIMIT in src/report/crash.ts: a bigger payload is dropped there anyway,
+      // and the whole form must stay inside the body cap of /v1/crash.
+      return data.startsWith('data:image/') && data.length <= 60000 ? data : '';
     } catch {
       return '';
     }

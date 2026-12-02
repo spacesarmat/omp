@@ -12,6 +12,10 @@ const RECENT = 'omp.crashRecent';
 const MAX_QUEUE = 20;
 const MAX_RECENT = 10;
 const HOUR = 60 * 60 * 1000;
+/** Largest picture we even try to attach; the server keeps 120000 characters, the form must stay smaller. */
+const CRASH_SHOT_LIMIT = 60000;
+/** Estimated form-encoded ceiling for /v1/crash; billing reads the body with a 256 KiB cap. */
+const CRASH_BODY_LIMIT = 240000;
 
 export type CrashReport = {
   kind: string;
@@ -63,14 +67,42 @@ export function buildCrash(part: { kind: string; message: string; stack?: string
     .map((e) => e.l + ' ' + e.a + ' ' + e.x)
     .join('\n')
     .slice(0, 60000);
+  let screenshot = part.screenshot && part.screenshot.length <= CRASH_SHOT_LIMIT ? part.screenshot : '';
+  let keptLogs = logs;
+  const cost = (shot: string, logText: string) =>
+    encodeURIComponent(JSON.stringify({
+      kind: part.kind,
+      message,
+      stack,
+      logs: logText,
+      crumbs: crumbs.slice(),
+      comment: scrub(part.comment || '').slice(0, 1000),
+      screenshot: shot,
+      version: APP_VERSION,
+      platform: part.platform,
+    })).length;
+  // billing reads /v1/crash with a 256 KiB body cap, and Cyrillic costs up to 9 bytes per character
+  // once form encoded. Without this bound the whole report (not only the picture) is rejected by the
+  // server, the queue never drains and every later report queues up behind it.
+  if (screenshot && cost(screenshot, keptLogs) > CRASH_BODY_LIMIT) screenshot = '';
+  if (cost(screenshot, keptLogs) > CRASH_BODY_LIMIT) {
+    let lo = 0;
+    let hi = keptLogs.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (cost(screenshot, keptLogs.slice(keptLogs.length - mid)) <= CRASH_BODY_LIMIT) lo = mid;
+      else hi = mid - 1;
+    }
+    keptLogs = keptLogs.slice(keptLogs.length - lo);
+  }
   return {
     kind: part.kind,
     message,
     stack,
-    logs,
+    logs: keptLogs,
     crumbs: crumbs.slice(),
     comment: scrub(part.comment || '').slice(0, 1000),
-    screenshot: part.screenshot && part.screenshot.length <= 120000 ? part.screenshot : '',
+    screenshot,
     version: APP_VERSION,
     platform: part.platform,
     at: Date.now(),
@@ -88,7 +120,10 @@ function readQueue(): CrashReport[] {
 function pushRecent(report: CrashReport): void {
   const raw = loadJson<unknown>(RECENT, [], Array.isArray);
   const list = (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];
-  saveJson(RECENT, list.concat([report]).slice(-MAX_RECENT));
+  // The picture is for the server report only. The on-device export never reads it, so keeping it
+  // here would store a screenshot of the user's screen in local history for no purpose.
+  const copy: CrashReport = report.screenshot ? { ...report, screenshot: '' } : report;
+  saveJson(RECENT, list.concat([copy]).slice(-MAX_RECENT));
 }
 
 export function queueCrash(part: { kind: string; message: string; stack?: string; comment?: string; screenshot?: string; platform: string }, now = Date.now()): CrashReport | null {

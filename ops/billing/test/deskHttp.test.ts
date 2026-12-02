@@ -277,7 +277,18 @@ describe('desk http', () => {
     const app = createApp(store, async () => ({ ok: false, status: 0, text: async () => '', json: async () => ({}) }));
     const once = await call(app, 'GET', '/admin/login/once?token=' + encodeURIComponent(String((issued as { token: string }).token)));
     const cookie = String(once.headers['set-cookie'] || '');
-    const png = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 7)]).toString('base64');
+    const png =
+      'data:image/png;base64,' +
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.from([0, 0, 0, 13]),
+        Buffer.from('IHDR'),
+        Buffer.alloc(13),
+        Buffer.alloc(4),
+        Buffer.from([0, 0, 0, 0]),
+        Buffer.from('IEND'),
+        Buffer.alloc(4),
+      ]).toString('base64');
     await call(app, 'POST', '/v1/crash', {
       headers: { 'x-device-id': 'dev-shot' },
       body: { diagnostics: '1', payload: JSON.stringify({ message: 'shot crash', stack: 'at a\n', version: '1.2.0', platform: 'phone', screenshot: png }) },

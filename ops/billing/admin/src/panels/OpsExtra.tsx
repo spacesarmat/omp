@@ -395,12 +395,12 @@ function CrashDetail({ group, onClose, onStatus }: { group: Group; onClose: () =
         </div>
       ) : null}
       {picked?.shot ? (
-        <div className="border-b border-border px-4 py-2">
+        <div className="shrink-0 border-b border-border px-4 py-2">
           <div className="mb-1 text-xs text-muted-foreground">Экран устройства в момент сбоя</div>
           <img
             src={'/admin/api/crashes/shot?id=' + encodeURIComponent(group.id) + '&reportId=' + encodeURIComponent(picked.id)}
             alt="Снимок экрана сбоя"
-            className="max-h-72 w-auto max-w-full rounded-md border border-border"
+            className="max-h-48 w-auto max-w-full rounded-md border border-border object-contain"
             loading="lazy"
           />
         </div>

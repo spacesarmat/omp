@@ -35,6 +35,40 @@ describe('crash report contract', () => {
     expect(txt.length).toBeGreaterThan(300);
   });
 
+  it('keeps the upload body inside the limit billing reads and drops the picture first', async () => {
+    // billing reads /v1/crash with a 256 KiB body cap; one Cyrillic character costs six bytes once form
+    // encoded. Without a budget the whole report is rejected and the queue never drains.
+    const { log, clearLog } = await import('../../src/lib/log');
+    clearLog();
+    for (let i = 0; i < 500; i++) {
+      log('error', 'server', 'ошибка загрузки списка раздач номер ' + i + ' с длинным кириллическим описанием проблемы воспроизведения на устройстве');
+    }
+    const big = 'data:image/jpeg;base64,' + 'A'.repeat(50000);
+    const r = buildCrash({ kind: 'window', message: 'boom', stack: 'at run (a.js:1:1)', platform: 'phone', screenshot: big });
+    const encoded = new URLSearchParams(crashBody(r, true)).toString();
+    expect(encoded.length).toBeLessThanOrEqual(262144);
+    expect(r.screenshot).toBe('');
+    expect(r.logs.length).toBeLessThan(60000);
+    // A small body keeps the picture: the same budget must not throw useful data away.
+    clearLog();
+    const small = buildCrash({ kind: 'window', message: 'boom', stack: 'at run (a.js:1:1)', platform: 'phone', screenshot: 'data:image/jpeg;base64,' + 'B'.repeat(4000) });
+    expect(small.screenshot).not.toBe('');
+    expect(new URLSearchParams(crashBody(small, true)).toString().length).toBeLessThanOrEqual(262144);
+  });
+
+  it('does not keep the screenshot in local history', async () => {
+    // The ring log is module state shared with the test above; the picture only survives a small body.
+    const { clearLog } = await import('../../src/lib/log');
+    clearLog();
+    const r = queueCrash({ kind: 'window', message: 'history boom', stack: 'at run (h.js:1:1)', platform: 'phone', screenshot: 'data:image/jpeg;base64,' + 'C'.repeat(2000) }, Date.now());
+    expect(r).toBeTruthy();
+    expect((r as { screenshot: string }).screenshot).not.toBe('');
+    const recent = recentCrashReports();
+    const stored = recent[recent.length - 1];
+    expect(stored.message).toBe((r as { message: string }).message);
+    expect(stored.screenshot).toBe('');
+  });
+
   it('ingestNativeQueue splits crash-queue.txt blocks into separate reports (an ANR after a crash is not dropped)', () => {
     const queue =
       'crash\nRuntimeException: boom\n\tat a\n\tat b\n---\n' +

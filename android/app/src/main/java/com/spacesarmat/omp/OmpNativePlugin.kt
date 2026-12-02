@@ -927,28 +927,49 @@ class OmpNativePlugin : Plugin() {
     }
 
     /**
-     * A JPEG of the current page for a manual report. Plugin methods run on the UI thread, which is
-     * what WebView.captureScreenshot needs (API 26 is the module minimum). The answer is kept well
-     * inside the 120000 character cap of buildCrash, or the picture is dropped instead of the report.
+     * A JPEG of the current page for a manual report. PixelCopy is the supported way to read a
+     * hardware accelerated WebView (WebView has no public captureScreenshot in the SDK), and it must
+     * be requested from the UI thread - Capacitor runs plugin methods on the CapacitorPlugins thread.
+     * The answer is kept inside the size budget of crash.ts; any failure yields an empty string, so a
+     * screenshot never blocks the report.
      */
     @PluginMethod
     fun takeScreenshot(call: PluginCall) {
         val view = bridge.webView
-        if (view == null) {
+        val owner = activity
+        if (view == null || owner == null || view.width <= 0 || view.height <= 0 || view.window == null) {
             call.resolve(JSObject().put("data", ""))
             return
         }
         val settled = java.util.concurrent.atomic.AtomicBoolean()
-        view.captureScreenshot(android.webkit.ValueCallback { bmp ->
-            val data = if (bmp == null) "" else encodeScreenshot(bmp)
-            bmp?.recycle()
-            // The callback can arrive twice on some devices; a second resolve would throw.
+        val done: (String) -> Unit = { data ->
+            // The listener can fire twice on some devices; a second resolve would throw.
             if (settled.compareAndSet(false, true)) call.resolve(JSObject().put("data", data))
-        })
+        }
+        owner.runOnUiThread {
+            try {
+                val bmp = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                android.view.PixelCopy.request(
+                    view,
+                    bmp,
+                    { result ->
+                        val data = if (result == android.view.PixelCopy.SUCCESS) encodeScreenshot(bmp) else ""
+                        bmp.recycle()
+                        done(data)
+                    },
+                    android.os.Handler(android.os.Looper.getMainLooper()),
+                )
+            } catch (error: Throwable) {
+                Log.w("omp.screenshot", "capture failed: ${error.javaClass.simpleName}")
+                done("")
+            }
+        }
     }
 
     private fun encodeScreenshot(bmp: android.graphics.Bitmap): String {
-        val charLimit = 110_000
+        // crash.ts drops the picture above CRASH_SHOT_LIMIT and keeps the whole form under 240000
+        // encoded bytes, so the payload has to leave the plugin inside that budget.
+        val charLimit = 55_000
         val scale = if (bmp.width > 480) 480f / bmp.width else 1f
         val scaled = if (scale < 1f) {
             android.graphics.Bitmap.createScaledBitmap(
