@@ -3007,6 +3007,7 @@ export const uz: EnDict<typeof ru> = {
     monitorSettings: "Monitoring sozlamalari",
     runToast: "Obunalarim va teleko'rsatuvlarimni tekshiraman",
     checkNow: "Hozir tekshiring",
+    checkAgain: "Yana tekshirish",
     swipeCheck: "Tekshirish",
     subNeverChecked: "Obuna hali tekshirilmagan. Birinchi tekshiruv faqat mavjud bo'lganlarni qayd etadi – OMP undan keyin har qanday yangi tarqatishlar haqida sizga xabar beradi.",
     subNoFindings: "Hozirgacha yangi tarqatmalar yo'q.",

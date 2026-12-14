@@ -2904,6 +2904,7 @@ export const en: EnDict<typeof ru> = {
     monitorSettings: 'Monitoring settings',
     runToast: 'Checking subscriptions and series',
     checkNow: 'Check now',
+    checkAgain: "Check again",
     swipeCheck: 'Check',
     subNeverChecked: 'The subscription has not been checked yet. The first check only remembers what is already there - OMP will report new releases after it.',
     subNoFindings: 'No new releases yet',

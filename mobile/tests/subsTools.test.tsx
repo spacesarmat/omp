@@ -19,7 +19,7 @@ import { addServer, setActiveServer, servers, removeServer } from '../../src/sto
 import { TorrServerClient } from '../../src/api/torrserver';
 import { torrents } from '../../src/store/library';
 import { reloadSourcePrefs, resetHealth } from '../../src/sources/store';
-import { addFindings, addSubscription, findingsOf } from '../../src/monitor/subs';
+import { addFindings, addSubscription, findingsOf, updateSubscription } from '../../src/monitor/subs';
 import { checkSubscription } from '../../src/monitor/check';
 import { checkCount } from '../src/monitor/subHold';
 import { checkingSubs, compareName, compareSubs, filterSubs, loadSubsSort, matchFindings, saveSubsSort, searchKey, sortFindings, sortSubs, SUBS_SORT_KEY, SUBS_SORTS } from '../src/monitor/subsView';
@@ -327,7 +327,7 @@ describe('«Проверить сейчас» for one subscription', () => {
     await act(async () => finish({ sub: s, findings: [f], first: false, answered: ['rutor'], failed: [] }));
     await flush();
     expect(toast.value).toBe('Найдено новых: 1');
-    expect((el.querySelector('[data-check-sub]') as HTMLButtonElement).textContent).toBe('Проверить сейчас');
+    expect((el.querySelector('[data-check-sub]') as HTMLButtonElement).textContent).toBe('Проверить ещё раз');
     expect(findingsOf(s.id)).toHaveLength(1);
     expect(el.querySelector('[data-title="Дюна 2160p"]')).toBeTruthy();
   });
@@ -373,6 +373,47 @@ describe('«Проверить сейчас» for one subscription', () => {
     await flush();
     expect(toast.value).toBe('Новых раздач нет');
     expect(checkCount(s.id)).toBe(1);
+  });
+
+  it('the outcome stays on the screen and on the row after the toast is gone', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(el.querySelector('[data-sub-state]')!.textContent).toBe('Новых раздач нет');
+    // the repeat is offered by name once a check happened
+    expect((el.querySelector('[data-check-sub]') as HTMLButtonElement).textContent).toBe('Проверить ещё раз');
+    // back to the list: the same words without a toast, and the button on the screen is not busy
+    await mountNews();
+    expect(el.querySelector('.m-sub-row [data-sub-state]')!.textContent).toBe('Новых раздач нет');
+    expect(el.querySelector('[data-sub-checking]')).toBeNull();
+  });
+
+  it('an edit of the subscription hides the outcome of the old search', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [], first: false, answered: ['rutor'], failed: [] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(el.querySelector('[data-sub-state]')!.textContent).toBe('Новых раздач нет');
+    // another search now: what «no new torrents» meant for the old one says nothing about this one
+    updateSubscription(s.id, { quality: '2160' });
+    await mountSub(s.id);
+    expect(el.querySelector('[data-sub-state]')).toBeNull();
+  });
+
+  it('a run that reached no site is not a check the button counts', async () => {
+    const s = addSubscription({ query: 'Дюна', quality: '', sources: null, notify: true }, 1)!;
+    await mountSub(s.id);
+    checkMock.mockResolvedValueOnce({ sub: s, findings: [], first: false, answered: [], failed: ['rutor'] });
+    click(el.querySelector('[data-check-sub]'));
+    await flush();
+    expect(toast.value).toBe('Сайты не ответили - попробуйте позже');
+    expect(el.querySelector('[data-sub-state]')!.textContent).toBe('Сайты не ответили - попробуйте позже');
+    // nothing was checked, so the button keeps its first name and the log did not grow
+    expect((el.querySelector('[data-check-sub]') as HTMLButtonElement).textContent).toBe('Проверить сейчас');
+    expect(checkCount(s.id)).toBe(0);
   });
 
   it('a run that answered counts and shows its result even if the network drops before it ends', async () => {

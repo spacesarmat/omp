@@ -3007,6 +3007,7 @@ export const tk: EnDict<typeof ru> = {
     monitorSettings: "Monitoring sazlamalary",
     runToast: "Abuneliklerimi we telewizion seriýalarymy barlaýaryn",
     checkNow: "Häzir barlaň",
+    checkAgain: "Ýene barlamak",
     swipeCheck: "Barla",
     subNeverChecked: "Abunalyk heniz barlanmady. Ilkinji barlag diňe bar bolan zatlary bellär – OMP soňundan islendik täze paýlamalar barada size habar berer.",
     subNoFindings: "Häzirlikçe täze paýlamalar ýok.",

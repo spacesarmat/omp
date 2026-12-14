@@ -48,7 +48,7 @@ import { billingSession, onBillingChange } from '../../../src/billing/session';
 import { recheckPremium } from '../../../src/billing/recheck';
 import { SubsLimitSheet } from '../ui/SubsLimitSheet';
 import { Calendar } from './Calendar';
-import { checkSubNow, checkingSubs, filterSubs, FINDINGS_CAP, loadSubsSort, matchFindings, saveSubsSort, sortLabel, sortSubs, SUBS_SORTS, type SubsSort } from '../monitor/subsView';
+import { checkStateText, checkSubNow, checkingSubs, filterSubs, FINDINGS_CAP, loadSubsSort, matchFindings, saveSubsSort, sortLabel, sortSubs, SUBS_SORTS, type SubsSort } from '../monitor/subsView';
 import { SubSwipeCard } from '../ui/SubSwipeCard';
 import { TextField } from '../ui/TextField';
 
@@ -314,6 +314,9 @@ function SubPoster({ s }: { s: Subscription }) {
 
 function SubBody(p: { s: Subscription; off: boolean; n: number }) {
   const busy = checkingSubs.value.indexOf(p.s.id) >= 0;
+  // what the last manual check said: the toast is gone in seconds, and a check started here and finished after
+  // the person left the screen had nothing to show when they came back
+  const state = busy ? '' : checkStateText(p.s.id) || '';
   return (
     <>
       <SubPoster s={p.s} />
@@ -322,6 +325,7 @@ function SubBody(p: { s: Subscription; off: boolean; n: number }) {
         <span class="m-muted m-small">{subRule(p.s)}</span>
         {p.off && <span class="m-small m-sub-paused-note">{t('monitor.limit.paused')}</span>}
         {busy && <span class="m-small m-sub-checking" data-sub-checking>{t('news.checking')}</span>}
+        {!busy && state && <span class="m-small m-muted" data-sub-state>{state}</span>}
       </span>
       {p.n > 0 && <span class="m-fresh">{freshText(p.n)}</span>}
     </>

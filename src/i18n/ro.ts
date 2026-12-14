@@ -2883,6 +2883,7 @@ export const ro: typeof ru = {
     monitorSettings: "Setări de monitorizare",
     runToast: "Verific abonamentele și serialele",
     checkNow: "Verifică acum",
+    checkAgain: "Verifică din nou",
     swipeCheck: "Verificați",
     subNeverChecked: "Abonamentul nu a fost încă verificat. Prima verificare va înregistra doar faptul că acesta există deja; OMP va anunța despre noile distribuiri după aceasta.",
     subNoFindings: "Deocamdată nu există distribuții noi",
