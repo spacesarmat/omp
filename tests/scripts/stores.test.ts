@@ -87,15 +87,53 @@ describe('planRelease', () => {
     expect(plan.files['fastlane/metadata/android/ru-RU/changelogs/300099.txt']).toContain('Phone line');
   });
 
-  it('skips a beta and a stable release that has no Windows installer yet', () => {
+  it('skips a beta', () => {
     expect(planRelease({ ...v030, tag: 'v0.30.1-beta.1', prerelease: true }).skip).toMatch(/stable/);
-    const partial = {
-      ...v030,
-      assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')),
-    };
-    const plan = planRelease(partial);
-    expect(plan.skip).toMatch(/setup.exe/);
+  });
+
+  it('plans the channels whose asset exists instead of cancelling them all', () => {
+    // desktop.yml can leave the macOS job out (hosted runners are switched off), and a release can also be
+    // published before the Windows installer lands
+    const noMac = { ...v030, assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('.dmg')) };
+    const macLinux = planRelease(noMac, { changelog: '', changelogEn: '' });
+    expect(macLinux.skip).toBe('');
+    expect(macLinux.platforms).toEqual({ windows: true, macos: false, linux: true });
+    expect(macLinux.files['bucket/omp.json']).toBeTruthy();
+    expect(macLinux.files['packaging/snap/snapcraft.yaml']).toBeTruthy();
+    expect(macLinux.files['packaging/homebrew/Casks/omp.rb']).toBeUndefined();
+    expect(macLinux.files['fastlane/metadata/android/en-US/changelogs/300099.txt']).toBeTruthy();
+
+    const noSetup = { ...v030, assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')) };
+    const macLinuxOnly = planRelease(noSetup, { changelog: '', changelogEn: '' });
+    expect(macLinuxOnly.skip).toBe('');
+    expect(macLinuxOnly.platforms).toEqual({ windows: false, macos: true, linux: true });
+    expect(macLinuxOnly.files['packaging/homebrew/Casks/omp.rb']).toBeTruthy();
+    expect(macLinuxOnly.files['bucket/omp.json']).toBeUndefined();
+    expect(Object.keys(macLinuxOnly.files).some((f) => f.includes('/winget/'))).toBe(false);
+  });
+
+  it('skips a stable release without any desktop artifact', () => {
+    const plan = planRelease({ ...v030, assets: [] });
+    expect(plan.skip).toMatch(/missing/);
     expect(plan.files).toEqual({});
+    expect(plan.platforms).toEqual({ windows: false, macos: false, linux: false });
+  });
+
+  it('gates every store job on the platform it publishes', () => {
+    const yml = storesYml.replace(/\r\n/g, '\n');
+    const gate = (job: string, flag: string) => {
+      const at = yml.indexOf(`  ${job}:\n`);
+      expect(at, job).toBeGreaterThan(-1);
+      expect(yml.slice(at, at + 200), job).toContain(`needs.update.outputs.${flag} == 'true'`);
+    };
+    gate('winget', 'windows');
+    gate('scoop-bucket', 'windows');
+    gate('homebrew-tap', 'macos');
+    gate('snap', 'linux');
+    gate('flathub', 'linux');
+    expect(yml).toContain('windows: ${{ steps.plan.outputs.windows }}');
+    expect(yml).toContain('macos: ${{ steps.plan.outputs.macos }}');
+    expect(yml).toContain('linux: ${{ steps.plan.outputs.linux }}');
   });
 });
 

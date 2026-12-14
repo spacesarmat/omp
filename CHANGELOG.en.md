@@ -6,7 +6,7 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
-- [tech] Hosted macOS runners are switched off in the desktop workflow (`MACOS_RUNNERS: 'false'`): the job waited about 15 minutes in the queue and was taken as cancelled with zero executed steps - both smoke and packaging, on three pull requests and on a push to main. Desktop releases are paused, so `macos-latest` is out of the smoke matrix, `package-macos` is gated by the flag, and `queue-stores` no longer waits for its success
+- [tech] Hosted macOS runners are switched off in the desktop workflow (`MACOS_RUNNERS: 'false'` in the changes job): the job waited about 15 minutes in the queue and was taken as cancelled with zero executed steps - both smoke and packaging, on three pull requests and on a push to main. Desktop releases are paused, so `macos-latest` is out of the smoke matrix, `package-macos` is gated by the flag, and `queue-stores` no longer waits for its success. Store channels are now gated per platform: `planRelease` builds each channel's manifests from its own asset (no DMG skips only Homebrew, while winget, Scoop, Flatpak and Snap still update) instead of giving up on all of them
 
 ## 0.30.5-beta.8
 

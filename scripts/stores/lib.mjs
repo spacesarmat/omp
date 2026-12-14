@@ -402,7 +402,7 @@ export function planRelease(release, extras = {}) {
   const parsed = parseReleaseTag(tag);
   const prerelease = Boolean(release.prerelease || release.isPrerelease);
   if (prerelease || !parsed.stable) {
-    return { skip: `not a stable release: ${tag}`, version: parsed.version, tag, files: {} };
+    return { skip: `not a stable release: ${tag}`, version: parsed.version, tag, files: {}, platforms: { windows: false, macos: false, linux: false } };
   }
   const version = parsed.version;
   const assets = byName(release.assets);
@@ -413,30 +413,38 @@ export function planRelease(release, extras = {}) {
     deb: assetName(version, 'linux-x64.deb'),
     appimage: assetName(version, 'linux-x64.AppImage'),
   };
-  const missing = Object.values(names).filter((name) => !assets.has(name));
-  if (missing.length) {
-    return { skip: `missing ${missing.join(', ')}`, version, tag: parsed.tag, files: {} };
-  }
-  const debSize = Number(assets.get(names.deb).size);
-  if (!Number.isFinite(debSize) || debSize <= 0) {
-    return { skip: `missing size for ${names.deb}`, version, tag: parsed.tag, files: {} };
-  }
   const setup = assets.get(names.setup);
+  const dmgArm = assets.get(names.dmgArm);
+  const dmgIntel = assets.get(names.dmgIntel);
   const deb = assets.get(names.deb);
+  const debSize = deb ? Number(deb.size) : 0;
+  // Each channel is planned from its own asset. desktop.yml can leave the macOS job out entirely (the hosted
+  // runners are switched off), and that must not cancel the Windows and Linux updates: only a release without
+  // any desktop artifact at all is skipped.
+  const platforms = {
+    windows: Boolean(setup),
+    macos: Boolean(dmgArm && dmgIntel),
+    linux: Boolean(deb && Number.isFinite(debSize) && debSize > 0),
+  };
+  if (!platforms.windows && !platforms.macos && !platforms.linux) {
+    const missing = Object.values(names).filter((name) => !assets.has(name));
+    return { skip: `missing ${missing.join(', ')}`, version, tag: parsed.tag, files: {}, platforms };
+  }
   const date = releaseDate(release.publishedAt);
   const wingetDir = `packaging/winget/manifests/s/Spacesarmat/OMP/${version}`;
   const code = String(androidVersionCode(version));
   const ruLog = fastlaneChangelog(extras.changelog || '', version);
   const enLog = fastlaneChangelog(extras.changelogEn || '', version);
-  const files = {
-    [`${wingetDir}/Spacesarmat.OMP.yaml`]: wingetVersion(version),
-    [`${wingetDir}/Spacesarmat.OMP.installer.yaml`]: wingetInstaller({
+  const files = {};
+  if (platforms.windows) {
+    files[`${wingetDir}/Spacesarmat.OMP.yaml`] = wingetVersion(version);
+    files[`${wingetDir}/Spacesarmat.OMP.installer.yaml`] = wingetInstaller({
       version,
       url: downloadUrl(parsed.tag, names.setup),
       hash: sha256(setup),
       date,
-    }),
-    [`${wingetDir}/Spacesarmat.OMP.locale.en-US.yaml`]: wingetLocale({
+    });
+    files[`${wingetDir}/Spacesarmat.OMP.locale.en-US.yaml`] = wingetLocale({
       version,
       locale: 'en-US',
       manifestType: 'defaultLocale',
@@ -447,8 +455,8 @@ export function planRelease(release, extras = {}) {
       licenseUrl: `https://github.com/${REPO}/blob/v${version}/LICENSE`,
       packageUrl: 'https://omp-player.online',
       privacyUrl: 'https://omp-player.online/privacy/en',
-    }),
-    [`${wingetDir}/Spacesarmat.OMP.locale.ru-RU.yaml`]: wingetLocale({
+    });
+    files[`${wingetDir}/Spacesarmat.OMP.locale.ru-RU.yaml`] = wingetLocale({
       version,
       locale: 'ru-RU',
       manifestType: 'locale',
@@ -459,31 +467,35 @@ export function planRelease(release, extras = {}) {
       licenseUrl: `https://github.com/${REPO}/blob/v${version}/LICENSE`,
       packageUrl: 'https://omp-player.online',
       privacyUrl: 'https://omp-player.online/privacy',
-    }),
-    'bucket/omp.json': scoopManifest({
+    });
+    files['bucket/omp.json'] = scoopManifest({
       version,
       url: downloadUrl(parsed.tag, names.setup),
       hash: sha256(setup),
-    }),
-    'packaging/homebrew/Casks/omp.rb': homebrewCask({
+    });
+  }
+  if (platforms.macos) {
+    files['packaging/homebrew/Casks/omp.rb'] = homebrewCask({
       tag: parsed.tag,
       version,
-      arm: sha256(assets.get(names.dmgArm)),
-      intel: sha256(assets.get(names.dmgIntel)),
-    }),
-    [`packaging/flatpak/${FLATPAK_ID}.yml`]: flatpakManifest({
+      arm: sha256(dmgArm),
+      intel: sha256(dmgIntel),
+    });
+  }
+  if (platforms.linux) {
+    files[`packaging/flatpak/${FLATPAK_ID}.yml`] = flatpakManifest({
       tag: parsed.tag,
       version,
       debName: names.deb,
       hash: sha256(deb),
       size: debSize,
-    }),
-    [`packaging/flatpak/${FLATPAK_ID}.metainfo.xml`]: metainfo({ version, date }),
-    'packaging/snap/snapcraft.yaml': snapcraft({ tag: parsed.tag, version, debName: names.deb }),
-    [`fastlane/metadata/android/en-US/changelogs/${code}.txt`]: `${enLog}\n`,
-    [`fastlane/metadata/android/ru-RU/changelogs/${code}.txt`]: `${ruLog}\n`,
-  };
-  return { skip: '', version, tag: parsed.tag, files };
+    });
+    files[`packaging/flatpak/${FLATPAK_ID}.metainfo.xml`] = metainfo({ version, date });
+    files['packaging/snap/snapcraft.yaml'] = snapcraft({ tag: parsed.tag, version, debName: names.deb });
+  }
+  files[`fastlane/metadata/android/en-US/changelogs/${code}.txt`] = `${enLog}\n`;
+  files[`fastlane/metadata/android/ru-RU/changelogs/${code}.txt`] = `${ruLog}\n`;
+  return { skip: '', version, tag: parsed.tag, files, platforms };
 }
 
 export function renderRelease({ release, changelog, changelogEn }) {

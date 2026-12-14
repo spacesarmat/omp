@@ -4,7 +4,7 @@
 
 ## Не выпущено
 
-- [tech] Хостed-раннеры macOS отключены в desktop-workflow (`MACOS_RUNNERS: 'false'`): job стоял в очереди ~15 минут и снимался с нулём выполненных шагов - и smoke, и packaging, на трёх ПР и на push в main. Desktop-сборки на паузе, поэтому `macos-latest` убран из smoke-матрицы, `package-macos` гейтится флагом, а `queue-stores` больше не ждёт его успеха
+- [tech] Хостed-раннеры macOS отключены в desktop-workflow (`MACOS_RUNNERS: 'false'` в джобе `changes`): job стоял в очереди ~15 минут и снимался с нулём выполненных шагов - и smoke, и packaging, на трёх ПР и на push в main. Desktop-сборки на паузе, поэтому `macos-latest` убран из smoke-матрицы, `package-macos` гейтится флагом, а `queue-stores` больше не ждёт его успеха. Каналы магазинов развязаны по платформам: `planRelease` строит манифесты каждого канала из его собственного ассета (нет DMG - пропущен только Homebrew, winget, Scoop, Flatpak и Snap обновляются), а не отказывается от всего сразу
 
 ## 0.30.5-beta.8
 
