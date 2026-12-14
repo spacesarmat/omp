@@ -115,11 +115,15 @@ describe('desktop workflow scope', () => {
     expect(job).toContain('needs.smoke.result == \'success\'');
   });
 
-  it('still runs smoke when shared frontend, lockfiles, or the workflow change', () => {
+  it('runs smoke for desktop inputs only while desktop releases are paused', () => {
     const paths = readFileSync('scripts/desktop-ci-paths.sh', 'utf8');
     expect(yml).toContain('bash scripts/desktop-ci-paths.sh');
-    for (const path of ['desktop/*', 'src/*', 'mobile/*', 'design/*', 'package.json', 'package-lock.json', 'torrserver.version', '.github/workflows/desktop.yml']) {
+    for (const path of ['desktop/*', 'package.json', 'package-lock.json', 'torrserver.version', '.github/workflows/desktop.yml']) {
       expect(paths).toContain(path);
+    }
+    // the shared UI no longer asks for a Windows/macOS/Linux rebuild on a pull request
+    for (const path of ['src/*', 'mobile/*', 'design/*', 'tests/setup/*', 'vite.config.ts']) {
+      expect(paths).not.toContain(path);
     }
   });
 });

@@ -9,7 +9,11 @@ rust=false
 while IFS= read -r file || [ -n "${file:-}" ]; do
   [ -n "$file" ] || continue
   case "$file" in
-    desktop/*|src/*|mobile/*|design/*|tests/setup/*|package.json|package-lock.json|torrserver.version|tsconfig.json|vite.config.ts|.github/workflows/desktop.yml|scripts/desktop-ci-paths.sh)
+    # Desktop releases are paused (2026-12-14, Andy): the shared UI (src, mobile, design) no longer asks for a
+    # Windows/macOS/Linux rebuild. Those changes are still typechecked and tested by the root CI build job
+    # (tsc over desktop/src, npm test over desktop/tests); the smoke matrix runs on push to main, on tags and on
+    # a manual run, so a desktop break shows up before the next release instead of on every pull request.
+    desktop/*|package.json|package-lock.json|tsconfig.json|torrserver.version|.github/workflows/desktop.yml|scripts/desktop-ci-paths.sh)
       desktop=true
       ;;
   esac

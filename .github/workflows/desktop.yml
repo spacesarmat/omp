@@ -31,8 +31,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Pull requests run the smoke matrix only when desktop, the shared UI it bundles
-  # (src, mobile, design), lockfiles, vitest config, or this workflow change.
+  # Pull requests run the smoke matrix only when the desktop app itself changes: desktop/, its build inputs
+  # (package.json, lockfiles, tsconfig, torrserver.version) or this workflow and the path classifier. The shared
+  # UI (src, mobile, design) is out of the list while desktop releases are paused - the root CI job still
+  # typechecks desktop/src and runs desktop/tests, and the matrix keeps running on push, tags and a manual run.
   # Linux apt, the Python peer dependency and cargo test run only when Rust inputs
   # change (desktop/src-tauri, Cargo files, this workflow, the path classifier,
   # the apt installer, or desktop/tests peer files). Push, tags and workflow_dispatch
