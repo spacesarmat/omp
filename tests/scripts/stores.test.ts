@@ -10,6 +10,13 @@ const storesYml = readFileSync('.github/workflows/stores.yml', 'utf8').replace(/
 
 const v030 = JSON.parse(readFileSync('tests/fixtures/stores/0.30.0.json', 'utf8'));
 
+// a fixture has no version field: the tag carries it, and so do the asset names the plan looks up
+const at = (release: typeof v030, version: string) => ({
+  ...release,
+  tag: `v${version}`,
+  assets: release.assets.map((asset: { name: string }) => ({ ...asset, name: asset.name.replace(/0\.30\.0/, version) })),
+});
+
 describe('parseReleaseTag', () => {
   it('accepts a stable v tag and a stable desktop tag', () => {
     expect(parseReleaseTag('v0.30.0')).toEqual({ tag: 'v0.30.0', version: '0.30.0', stable: true });
@@ -148,12 +155,6 @@ describe('partial releases keep the channels they cannot publish', () => {
   });
 
   it('picks the version of every channel from the newest fixture that published it', () => {
-    // fixtures carry no version field of their own: it comes from the tag, and the asset names carry it too
-    const at = (release: typeof v030, version: string) => ({
-      ...release,
-      tag: `v${version}`,
-      assets: release.assets.map((asset: { name: string }) => ({ ...asset, name: asset.name.replace(/0\.30\.0/, version) })),
-    });
     const windowsRelease = at(v030, '0.30.4');
     const linuxOnlyRelease = {
       ...at(v030, '0.30.5'),
@@ -173,6 +174,24 @@ describe('partial releases keep the channels they cannot publish', () => {
     // a beta publishes nothing
     expect(pickChannelVersions([beta], render).windows.version).toBe('');
     expect(pickChannelVersions([], render).linux).toEqual({ version: '', files: {} });
+  });
+  it('follows the version on disk when an older tag is published again', () => {
+    const older = at(v030, '0.30.0');
+    const newer = at(v030, '0.30.4');
+    const render = (fixture: typeof v030) => renderRelease({ release: fixture, changelog: '', changelogEn: '' });
+    // stores.yml allows a re-run of an old tag: the branch then carries that version, not the newest one
+    const again = pickChannelVersions([older, newer], render, {
+      windows: '0.30.0', macos: '0.30.0', linux: '0.30.0', android: '0.30.0',
+    });
+    expect(again.windows.version).toBe('0.30.0');
+    expect(again.linux.version).toBe('0.30.0');
+    expect(again.macos.version).toBe('0.30.0');
+    // no hint - the newest fixture that published the channel wins
+    expect(pickChannelVersions([older, newer], render).windows.version).toBe('0.30.4');
+    // a hint for a version that publishes this channel nowhere falls back to the newest
+    expect(pickChannelVersions([older, newer], render, { windows: '9.9.9' }).windows.version).toBe('0.30.4');
+    // channels may sit on different versions after a partial release
+    expect(pickChannelVersions([older, newer], render, { windows: '0.30.0', linux: '0.30.4' }).windows.version).toBe('0.30.0');
   });
 });
 

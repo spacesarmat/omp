@@ -534,15 +534,21 @@ export function compareVersionsDesc(a, b) {
  * Which release each committed channel must match. Channels are published independently - a release without a
  * Windows installer updates Linux and macOS only - so one version for the whole tree is wrong: the validator
  * would compare fresh Linux manifests against the last Windows fixture and report drift.
- * `render` turns a fixture into its manifest map.
+ * `render` turns a fixture into its manifest map, `disk` names the version a channel currently carries on the
+ * branch (a re-run of an older tag publishes that version even when a newer fixture exists). A channel with no
+ * file on disk falls back to the newest fixture that publishes it.
  */
-export function pickChannelVersions(fixtures = [], render = () => ({})) {
+export function pickChannelVersions(fixtures = [], render = () => ({}), disk = {}) {
   const stable = (fixtures || []).filter((f) => parseReleaseTag(f.tag || '').stable);
   const versions = [...new Set(stable.map((f) => parseReleaseTag(f.tag).version).filter(Boolean))].sort(compareVersionsDesc);
   const out = {};
   for (const channel of Object.keys(CHANNEL_MATCH)) {
     out[channel] = { version: '', files: {} };
-    for (const version of versions) {
+    const onDisk = (disk && disk[channel]) || '';
+    const order = onDisk && versions.includes(onDisk)
+      ? [onDisk, ...versions.filter((v) => v !== onDisk)]
+      : versions;
+    for (const version of order) {
       const fixture = stable.find((f) => parseReleaseTag(f.tag).version === version);
       const files = render(fixture) || {};
       const mine = Object.fromEntries(Object.entries(files).filter(([path]) => CHANNEL_MATCH[channel](path)));
