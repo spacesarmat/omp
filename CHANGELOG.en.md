@@ -4,6 +4,18 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## 0.30.5-beta.7
+
+- [phone] "Check now" no longer blames the sites when the check itself broke or the phone has no network: it now says what actually happened
+- [tech] If the phone's storage refused a find, that find is not marked seen and is not sent to Telegram: the next check finds it again. "Check now" says the check did not finish, and the log names the key storage would not take
+- [tech] Desktop builds are paused: a pull request that changes the shared UI (`src`, `mobile`, `design`) no longer runs the smoke matrix on Windows, macOS and Linux - only when desktop itself, its lockfiles or the workflow change. Push to main, tags and a manual run still build the whole matrix
+- [tech] A refused storage write stopped being invisible: `saveJson` returns its status, and a key the storage would not take is logged once (`warn`) - it is now visible what will not survive a restart
+- [phone] The result of a manual subscription check stays visible: leave the screen while it runs and coming back shows what it found or why it failed. Afterwards the button reads "Check again"
+- [phone] Finds that could not reach Telegram without a network are no longer lost: the phone keeps them and sends them on the next cycle, and the OMP subscription screen shows how many the server accepted and how many still wait
+- [tech] The card title rule ("a verified TMDB name, else the short release name") lives in one place now: `seriesTitle` and `filmTitle` in `src/lib/cleanNames.ts`. The "My" tile is covered by a test that never opens the torrent screen
+- [phone] The device list in settings no longer lies: an empty list and an unreachable server both used to read "No other devices yet". A failure now says "Could not load". The rest of the sync behaviour is recorded in `docs/device-sync-audit.md`
+- [phone] The "OMP account" row tells five states apart in one style: checking the sign-in, signed out, subscription active (green with a dot), subscription ended (it used to say "Signed in") and signed in with no paid period
+
 ## 0.30.5-beta.6
 
 - [tech] The error log became readable: repeats of the same entry inside five minutes fold into one line with a counter (x84) instead of filling the 500-entry ring
