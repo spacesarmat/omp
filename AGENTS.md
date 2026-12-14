@@ -23,6 +23,8 @@
   Rust: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`. Node 24.
   Полный `npm test` запускать в Linux или WSL: нужны `shellcheck`, `rsync`, `flock` и Postgres 17. Git Bash на Windows - только точечные JS-тесты.
 - CI (`.github/workflows/ci.yml`): джобы `build`, `android`, `billing`. Desktop (`.github/workflows/desktop.yml`): smoke-матрица и `package-windows`.
+  На ПРах desktop смоук только когда изменён сам desktop (`desktop/**`, `package.json`, lockfiles, `tsconfig.json`, `torrserver.version`, workflow или классификатор):
+  общий UI (`src`, `mobile`, `design`) трёх ОС не проверяет, пока desktop-релизы на паузе; на push в `main`, по тегу и вручную матрица бегает целиком.
   Cargo и `node_modules` кешируются по ОС и lockfiles, при cache hit используется `npm install --prefer-offline`, при промахе `npm ci`, затем lockfiles проверяются.
   Релиз по тегу `v*` (`release.yml`), образ биллинга `billing-image.yml`,
   `torrserver-update.yml` (обновление TorrServer), `player2160-update.yml` (обновление сабмодуля 2160 Player), `telegram-post.yml` (пост для уже выпущенного релиза), `vps-deploy.yml` (ручной деплой).

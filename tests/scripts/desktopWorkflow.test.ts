@@ -30,10 +30,14 @@ describe('desktop CI path filter', () => {
     expect(step.indexOf('scripts/desktop-ci-paths.sh')).toBeGreaterThan(step.indexOf('exit 0'));
   });
 
-  it('keeps a mobile UI change on the desktop filter and off the Rust filter', () => {
-    expect(classify('mobile/src/ui/catalog.tsx\n')).toEqual({ desktop: 'true', rust: 'false' });
-    expect(classify('src/app.tsx\ndesign/theme.json\npackage-lock.json\n')).toEqual({ desktop: 'true', rust: 'false' });
+  it('keeps the shared UI off the desktop filter while desktop releases are paused', () => {
+    // src, mobile and design are built and tested by the root CI job; a desktop rebuild is not asked for
+    expect(classify('mobile/src/ui/catalog.tsx\n')).toEqual({ desktop: 'false', rust: 'false' });
+    expect(classify('src/app.tsx\ndesign/theme.json\nvite.config.ts\ntests/setup/i18n.ts\n')).toEqual({ desktop: 'false', rust: 'false' });
+    // the desktop app itself still is
     expect(classify('desktop/tests/shell.test.ts\n')).toEqual({ desktop: 'true', rust: 'false' });
+    expect(classify('package-lock.json\n')).toEqual({ desktop: 'true', rust: 'false' });
+    expect(classify('torrserver.version\n')).toEqual({ desktop: 'true', rust: 'false' });
   });
 
   it('turns Rust on only for src-tauri, Cargo, the workflow and Rust test inputs', () => {
