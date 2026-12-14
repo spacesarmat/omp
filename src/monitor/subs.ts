@@ -226,7 +226,8 @@ export function addSubscription(input: SubscriptionInput, now?: number): Subscri
   return sub;
 }
 
-function searchOf(s: Subscription): string {
+/** What a search of this subscription means: query plus filters. Changes when the person edits either. */
+export function searchOf(s: Subscription): string {
   return JSON.stringify([s.query, s.quality, s.minSeeds || 0, s.maxSizeGb || 0, s.sources]);
 }
 

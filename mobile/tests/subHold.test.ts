@@ -19,13 +19,30 @@ describe('manual subscription pause and check count', () => {
 
   it('remembers the outcome of the last check and forgets it after a day', () => {
     expect(lastCheck('s')).toBeNull();
-    setLastCheck('s', 'found', 1000, 3);
-    expect(lastCheck('s', 1000)).toEqual({ at: 1000, kind: 'found', n: 3 });
+    setLastCheck('s', 'found', 1000, 3, 'q1');
+    expect(lastCheck('s', 1000)).toEqual({ at: 1000, kind: 'found', n: 3, search: 'q1' });
     expect(lastCheck('s', 1000 + CHECK_STATE_MS)).not.toBeNull();
     expect(lastCheck('s', 1000 + CHECK_STATE_MS + 1)).toBeNull();
     // the newest run wins
-    setLastCheck('s', 'error', 2000, 0);
-    expect(lastCheck('s', 2000)).toEqual({ at: 2000, kind: 'error', n: 0 });
+    setLastCheck('s', 'error', 2000, 0, 'q1');
+    expect(lastCheck('s', 2000)).toEqual({ at: 2000, kind: 'error', n: 0, search: 'q1' });
+  });
+
+  it('hides an outcome that belongs to another search of the same subscription', () => {
+    setLastCheck('s', 'none', 1000, 0, 'query Dune, 1080');
+    expect(lastCheck('s', 1000, 'query Dune, 1080')).not.toBeNull();
+    // the person changed the filter: the old outcome says nothing about the new search
+    expect(lastCheck('s', 1000, 'query Dune, 2160')).toBeNull();
+  });
+
+  it('drops entries nobody will read again when a check is stored', () => {
+    const now = 1_700_000_000_000;
+    setLastCheck('old', 'none', now - CHECK_STATE_MS - 1, 0, 'q', now);
+    setLastCheck('fresh', 'found', now - 60000, 2, 'q', now);
+    setLastCheck('new', 'none', now, 0, 'q', now);
+    const kept = JSON.parse(localStorage.getItem('tsp.subLastCheck') || '{}');
+    expect(Object.keys(kept).sort()).toEqual(['fresh', 'new']);
+    expect(kept.old).toBeUndefined();
   });
 
   it('ignores junk in the store instead of showing a state', () => {
@@ -33,6 +50,6 @@ describe('manual subscription pause and check count', () => {
     expect(lastCheck('a')).toBeNull();
     expect(lastCheck('b')).toBeNull();
     expect(lastCheck('c')).toBeNull();
-    expect(lastCheck('d', 5)).toEqual({ at: 5, kind: 'none', n: 0 });
+    expect(lastCheck('d', 5)).toEqual({ at: 5, kind: 'none', n: 0, search: '' });
   });
 });

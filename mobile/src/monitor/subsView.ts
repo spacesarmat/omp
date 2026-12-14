@@ -4,14 +4,14 @@ import { signal } from '@preact/signals';
 import { t, type Key } from '../../../src/i18n';
 import { loadJson, saveJson } from '../../../src/store/storage';
 import { checkSubscription } from '../../../src/monitor/check';
-import { getSubscription, loadFound } from '../../../src/monitor/subs';
+import { getSubscription, loadFound, sameSearch, searchOf } from '../../../src/monitor/subs';
 import { FREE_SUBS_MAX, isSubPaused } from '../../../src/monitor/limit';
 import { BETTER_ID, EPISODES_ID, type Finding, type Subscription } from '../../../src/monitor/types';
 import { qualityOf } from '../../../src/sources/view';
 import { phoneSourceContext } from '../searchContext';
 import { showToast } from '../ui/toast';
 import { reloadMonitor } from './ui';
-import { isSubHeld, lastCheck, rememberCheck, setLastCheck, type CheckOutcome } from './subHold';
+import { checkCount, isSubHeld, lastCheck, rememberCheck, setLastCheck, type CheckOutcome } from './subHold';
 
 // ye as a char code: the guard strips regex literals but not string literals
 const YE = String.fromCharCode(0x435);
@@ -187,13 +187,17 @@ export function checkSubNow(id: string): Promise<void> {
   try {
     run = checkSubscription(phoneSourceContext(), sub).then((r) => {
       end();
+      // the person can edit the query or a filter while the search runs: checkSubscription then returns an
+      // empty base, and its outcome belongs to a search that no longer exists - say nothing and store nothing
+      const stale = !sameSearch(sub, getSubscription(id));
       const answered = r.answered.length > 0;
       // what the run did decides, not the connection at its end: the network can drop while the last source is
       // still running, and an answered run really did check
       // lost: the store refused the write (saveJson swallows it), so those releases are not even visible yet
       const lost = (r.lost || []).length > 0;
-      if (answered && !lost) rememberCheck(id, Date.now());
+      if (answered && !lost && !stale) rememberCheck(id, Date.now());
       reloadMonitor();
+      if (stale) return;
       let kind: CheckOutcome = 'none';
       let n = 0;
       if (lost) kind = 'error';
@@ -203,7 +207,7 @@ export function checkSubNow(id: string): Promise<void> {
         kind = 'found';
         n = r.findings.length;
       }
-      setLastCheck(id, kind, Date.now(), n);
+      setLastCheck(id, kind, Date.now(), n, searchOf(sub));
       showToast(outcomeText(kind, n));
     });
   } catch (e) {
@@ -211,9 +215,10 @@ export function checkSubNow(id: string): Promise<void> {
   }
   return run.catch(() => {
     end();
+    if (!sameSearch(sub, getSubscription(id))) return;
     // the check itself broke (a source threw): say that, not «sites silent»
     const kind: CheckOutcome = offline() ? 'offline' : 'error';
-    setLastCheck(id, kind, Date.now(), 0);
+    setLastCheck(id, kind, Date.now(), 0, searchOf(sub));
     showToast(outcomeText(kind, 0));
   });
 }
@@ -229,15 +234,21 @@ function outcomeText(kind: CheckOutcome, n: number): string {
 }
 
 /**
- * The state line of a subscription: the outcome of its last manual check, or null when there was none or it is
- * older than a day (then it is history, and the check log under the button already says it).
+ * The state line of a subscription: the outcome of its last manual check of THIS search, or null when there was
+ * none, it is older than a day (then it is history, and the check log under the button says it), or the query or
+ * a filter changed since (an edit resets the seen results, so the old outcome is about nothing).
  */
 export function checkStateText(id: string, now: number = Date.now()): string | null {
-  const last = lastCheck(id, now);
+  const sub = getSubscription(id);
+  if (!sub) return null;
+  const last = lastCheck(id, now, searchOf(sub));
   return last ? outcomeText(last.kind, last.n) : null;
 }
 
-/** True when a manual check of this subscription is remembered: the button then offers a repeat by name. */
-export function hasCheckedSub(id: string, now: number = Date.now()): boolean {
-  return lastCheck(id, now) !== null;
+/**
+ * True once a check of this subscription really ran: the button then offers a repeat by name. The count, not the
+ * outcome line, decides - the outcome hides after a day, the fact that the person checked stays.
+ */
+export function hasCheckedSub(id: string): boolean {
+  return checkCount(id) > 0;
 }
