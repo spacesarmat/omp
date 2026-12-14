@@ -19,6 +19,7 @@ import { saveProgress, reloadProgress, serverViewed } from '../../src/store/prog
 import { TorrServerClient } from '../../src/api/torrserver';
 import { posterImageSize } from '../../src/catalog/tmdb';
 import { applyLanguageSetting } from '../../src/i18n';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import type { Torrent } from '../../src/api/types';
 
 function files(names: string[]) {
@@ -1081,5 +1082,41 @@ describe('Library in English', () => {
     await flush();
     expect(byText('Start the server')).toBeTruthy();
     expect(byText('Retry')).toBeTruthy();
+  });
+});
+
+// The rule «a verified TMDB title, else the short release title» must hold on the tile itself: the complaint
+// was a file name in «Моего» after a restart, which happened because the match was only read on the torrent
+// screen. Nothing here opens that screen.
+describe('Library tile names', () => {
+  beforeEach(() => resetMovieNames());
+  afterEach(() => resetMovieNames());
+
+  // a scene-style release name: its short title differs from the raw one, so both halves of the rule show
+  const FILM: Torrent[] = [
+    { hash: 'f1', title: 'Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos', category: 'movie', stat: 3, torrent_size: 1024 ** 3, timestamp: 5 },
+  ];
+  const tileText = () => Array.from(el.querySelectorAll('button')).map((b) => b.textContent || '').join('\n');
+
+  it('a film matched once is named by TMDB on the tile, not by its release file', async () => {
+    setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
+    listSpy.mockResolvedValue(FILM);
+    torrents.value = FILM;
+    rememberMovie('f1', { id: 693, title: 'Дюна: Часть вторая', year: 2024 });
+    mount();
+    await flush();
+    expect(tileText()).toContain('Дюна: Часть вторая');
+    expect(tileText()).not.toContain('Dune.Part.Two');
+  });
+
+  it('a film nobody matched yet keeps the short release title, not the raw tracker name', async () => {
+    setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
+    listSpy.mockResolvedValue(FILM);
+    torrents.value = FILM;
+    mount();
+    await flush();
+    expect(tileText()).toContain('Dune Part Two');
+    expect(tileText()).not.toContain('Dune.Part.Two');
+    expect(tileText()).not.toContain('WEB-DL');
   });
 });

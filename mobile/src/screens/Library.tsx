@@ -54,7 +54,7 @@ import { filmReleases, groupPhoneLibrary, phoneItemHashes, type FilmGroup, type 
 import { Sheet } from '../ui/Sheet';
 import { tvFirst, playOnPhone } from '../watchHere';
 import { cachedSeriesMatch, seriesMatchVersion } from '../../../src/lib/seriesMatch';
-import { movieNameFor } from '../../../src/lib/movieNames';
+import { filmTitle, seriesTitle } from '../../../src/lib/cleanNames';
 import { withAds } from '../../../src/ads/ads';
 import { AdCell, type AdCellKind } from '../ads/AdCell';
 import { YandexCell } from '../ads/YandexCell';
@@ -87,9 +87,10 @@ function TileName({ tor, g }: { tor: Torrent; g?: SeriesGroup | null }) {
   void seriesMatchVersion.value;
   const s = useMemo(() => g || singleGroup(tor), [g, tor]);
   const card = s ? cachedSeriesMatch(s.key) : null;
-  if (card && card.title) return <>{card.title}</>;
+  // one rule for every tile: a verified TMDB title wins, the short release title is the fallback (cleanNames.ts)
+  if (s) return <>{seriesTitle(s, card)}</>;
   // a film matched on its screen keeps the TMDB name here too, not the release file (any release of it)
-  return <>{movieNameFor([tor.hash].concat(filmReleases(torrents.peek(), tor).map((x) => x.hash))) || libraryTitle(g ? g.named : tor).title}</>;
+  return <>{filmTitle(tor, filmReleases(torrents.peek(), tor).map((x) => x.hash))}</>;
 }
 
 /** The line under a tile's name: «2 сезон · серии 1-6 из 10» or the year; for a series card «2 сезона», «2 раздачи». */

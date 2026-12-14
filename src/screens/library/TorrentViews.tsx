@@ -12,9 +12,8 @@ import { groupPhoneLibrary, type FilmGroup, type PhoneItem } from '../../../mobi
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SeriesTile, useSeriesPill, SeriesPill } from './SeriesTile';
 import { tvGlyphs } from '../../ui/tvText';
-import { seriesName } from '../../lib/cleanNames';
+import { filmTitle, seriesName, seriesTitle } from '../../lib/cleanNames';
 import { requestSeriesMatch, cachedSeriesMatch, seriesMatchVersion } from '../../lib/seriesMatch';
-import { movieNameFor } from '../../lib/movieNames';
 import { filmReleases } from '../../../mobile/src/lib/filmGroups';
 import { torrents } from '../../store/library';
 import { focusedRow, keepBand, keepRows, keepsImage, rowOf } from '../../lib/gridWindow';
@@ -72,9 +71,9 @@ function useLoneName(t: Torrent): string {
   }, [g ? g.key : '']);
   void seriesMatchVersion.value; // re-render when a lookup ends
   const card = g ? cachedSeriesMatch(g.key) : null;
-  if (card && card.title) return card.title;
+  if (g) return seriesTitle(g, card);
   // a film matched on its screen keeps the TMDB name here too, not the release file (any release of it)
-  return movieNameFor([t.hash].concat(filmReleases(torrents.peek(), t).map((x) => x.hash))) || libraryTitle(t).title;
+  return filmTitle(t, filmReleases(torrents.peek(), t).map((x) => x.hash));
 }
 
 function badgesOf(t: Torrent, max: number): string[] {

@@ -30,8 +30,24 @@ export function seriesGroupOf(tor: Torrent, list: Torrent[]): SeriesGroup | null
 
 /** The name of a series card: the matched TMDB show's in the UI language, else the short title of its named torrent. */
 export function seriesName(g: SeriesGroup): string {
-  const card = cachedSeriesMatch(g.key);
+  return seriesTitle(g, cachedSeriesMatch(g.key));
+}
+
+/**
+ * The same rule with the card the caller already has (the screens look it up themselves to re-render on it):
+ * a verified TMDB title wins, the short release title is the fallback. One place, so no surface can drift into
+ * showing a file name or a raw tracker title.
+ */
+export function seriesTitle(g: SeriesGroup, card: { title?: string } | null | undefined): string {
   return card && card.title ? card.title : libraryTitle(g.named).title;
+}
+
+/**
+ * The name of one film: the TMDB title saved for any of its releases, else the short release title. The rule
+ * `torrentName` applies to a whole library, exposed for the tiles that already know their sibling hashes.
+ */
+export function filmTitle(tor: { hash: string; title?: string; name?: string; data?: string }, siblings?: string[]): string {
+  return movieNameFor([tor.hash].concat(siblings || [])) || libraryTitle(tor).title;
 }
 
 /** The name of a torrent: the matched TMDB show's (as the series screen and the phone show it), else the short title. */
@@ -39,11 +55,9 @@ export function torrentName(tor: Torrent, list: Torrent[], siblings?: string[]):
   const g = seriesGroupOf(tor, list);
   const card = g ? cachedSeriesMatch(g.key) : null;
   if (card && card.title) return card.title;
-  // a film the person has opened once is named by TMDB, not by its release file: any release of the
-  // same film holds the match, a newer one only leads the card
-  const film = movieNameFor([tor.hash].concat(siblings || []));
-  if (film) return film;
-  return libraryTitle(tor).title;
+  // the film half of the rule lives in filmTitle: any release of the film holds the match, a newer one only
+  // leads the card; with no match at all the short release title of THIS torrent stands
+  return filmTitle(tor, siblings);
 }
 
 // anime-style numbers the episode parser leaves alone: «Name - 01 RAW», «Name_[11]_[HEVC]»

@@ -32,6 +32,7 @@ import { activeTv } from '../tv/tvStore';
 import { torrents } from '../../../src/store/library';
 import { continueWatching, getLocalProgress, progressVersion, serverViewed } from '../../../src/store/progress';
 import { libraryTitle } from '../../../src/lib/libraryView';
+import { seriesTitle } from '../../../src/lib/cleanNames';
 import { baseName, episodeLabel, playableFiles, spansSeasons, stripExt } from '../../../src/lib/episodes';
 import type { Torrent } from '../../../src/api/types';
 import { findGroup, groupLabel, NO_SEASON, onlyThisSeason, otherSeasonReleases, seasonMembers, type SeriesGroup } from '../../../src/lib/seriesGroups';
@@ -215,7 +216,7 @@ function Hero({ card, group, onWrong }: { card: CatalogCard; group: SeriesGroup;
           <Poster torrent={group.lead} class="m-tc-poster m-sh-poster" />
         )}
         <div class="m-tc-info">
-          <h1 class="m-tc-title m-series-title">{card.title || libraryTitle(group.named).title}</h1>
+          <h1 class="m-tc-title m-series-title">{seriesTitle(group, card)}</h1>
           {meta && <span class="m-muted m-small m-sh-meta">{meta}</span>}
           <SeriesPill card={card} />
           <span class="m-muted m-small">{[seriesCountText(group, card), torrentQuality(group.lead)].filter(Boolean).join(' · ')}</span>
