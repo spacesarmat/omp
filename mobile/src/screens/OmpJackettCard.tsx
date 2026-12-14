@@ -216,13 +216,13 @@ export function OmpJackettCard() {
             {linkBusy ? t('sources.billing.linking') : t('sources.billing.linkTelegram')}
           </button>
         )}
-        {/* what became of the findings: sent, or still waiting for a cycle that reaches the server */}
+        {/* what became of the findings: waiting batches come first, so a successful send does not hide them */}
         {(() => {
           const st = lastReportState();
           if (!st) return null;
           return (
             <p class="m-small m-muted" data-tg-report>
-              {st.ok ? t('sources.billing.tgSent', { n: st.n }) : t('sources.billing.tgNotSent', { n: st.queued })}
+              {st.queued > 0 ? t('sources.billing.tgNotSent', { n: st.queued }) : t('sources.billing.tgSent', { n: st.n })}
             </p>
           );
         })()}

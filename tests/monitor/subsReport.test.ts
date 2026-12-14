@@ -104,12 +104,40 @@ describe('reportFindings offline queue', () => {
       await reportFindings({} as never, sub(), [finding(i.toString(16).padStart(40, '0'), 'раздача ' + i)], () => Promise.reject(new Error('offline')));
     }
     expect(queue().length).toBe(QUEUE_MAX);
-    // the same findings again: one entry, not two notices in Telegram later
-    const again = finding('d'.repeat(40), 'повтор');
-    await reportFindings({} as never, sub(), [again], () => Promise.reject(new Error('offline')));
-    const before = queue().length;
-    await reportFindings({} as never, sub(), [again], () => Promise.reject(new Error('offline')));
-    expect(queue().length).toBe(before);
+    // the same findings again: the queue stays exactly as it was, not one entry pushed out by a duplicate
+    const again = [finding('d'.repeat(40), 'повтор')];
+    await reportFindings({} as never, sub(), again, () => Promise.reject(new Error('offline')));
+    const before = queue();
+    await reportFindings({} as never, sub(), again, () => Promise.reject(new Error('offline')));
+    expect(queue()).toEqual(before);
+  });
+
+  it('stores the batch before the request answers, so a destroyed page cannot lose it', async () => {
+    let resolvePost: ((v: { status: number }) => void) | null = null;
+    const p = reportFindings({} as never, sub(), [finding(H, 'Дюна')], () => new Promise((res) => { resolvePost = res; }));
+    await Promise.resolve();
+    // the answer has not come back yet (the page could be gone by then): the batch is already durable
+    expect(queue().length).toBe(1);
+    expect(JSON.parse(queue()[0]).items[0].infohash).toBe(H);
+    resolvePost!({ status: 200 });
+    expect(await p).toBe(true);
+    // and it leaves the queue only once the server took it
+    expect(queue()).toEqual([]);
+  });
+
+  it('keeps a batch that a check appended while the flush was in flight', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'первая')], () => Promise.reject(new Error('offline')));
+    let release: ((v: { status: number }) => void) | null = null;
+    const flushing = flushReports({} as never, () => new Promise((res) => { release = res; }));
+    await Promise.resolve();
+    // another check runs during the flush and its own report fails
+    await reportFindings({} as never, sub({ id: 's2' }), [finding(H2, 'вторая')], () => Promise.reject(new Error('offline')));
+    release!({ status: 200 });
+    const res = await flushing;
+    expect(res.sent).toBe(1);
+    // the batch written mid-flight survived the flush rewriting the queue
+    expect(queue().length).toBe(1);
+    expect(JSON.parse(queue()[0]).items[0].infohash).toBe(H2);
   });
 
   it('reports no state until something was actually attempted', () => {

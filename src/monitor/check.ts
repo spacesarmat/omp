@@ -144,6 +144,11 @@ function bestListed(list: SourceResult[]): SourceResult | null {
  */
 export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: CheckOptions): Promise<SubCheckResult> {
   const o = opts || {};
+  // a check that reaches the server also delivers what an earlier offline cycle could not: those finds are
+  // already marked seen on the phone, so nothing else would ever offer them again. Here rather than in
+  // checkSubscriptions, because the phone checks one subscription at a time (the page, «Проверить сейчас», RPC),
+  // and flushReports itself lets only one run be in flight
+  void flushReports(ctx);
   return runSearch(sub.query, ctx, sub.sources || undefined, o).then((out) => {
     const seen = seenKeys(sub.id);
     const base: SubCheckResult = { sub, findings: [], first: seen === null, answered: out.answered, failed: out.failed };
@@ -212,9 +217,6 @@ export function checkSubscriptions(ctx: SourceContext, opts?: CheckAllOptions): 
   const o = opts || {};
   const subs = o.subs || loadSubs();
   const at = o.now === undefined ? Date.now() : o.now;
-  // a cycle that reaches the server also delivers what an earlier offline cycle could not: those finds are
-  // already marked seen on the phone, so nothing else would ever offer them again
-  void flushReports(ctx);
   const results: SubCheckResult[] = [];
   const limit = Math.max(1, o.concurrency || 2);
   let next = 0;

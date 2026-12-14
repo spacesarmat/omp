@@ -1226,7 +1226,7 @@ export const tg: EnDict<typeof ru> = {
       linked: "пайвастшуда · {id}",
       unlinkTelegram: "Бандро кушо",
       unlinking: "Ман онро мекушоям…",
-      tgSent: "фиристода: {n}",
+      tgSent: "сервер қабул кард: {n}",
       tgNotSent: "фиристода нашуда: {n}",
       telegramTitle: "Телеграм",
       telegramHint: "Барои гирифтани код ва идора кардани обунаи худ тавассути бот",

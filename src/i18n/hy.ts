@@ -1226,7 +1226,7 @@ export const hy: EnDict<typeof ru> = {
       linked: "կապված · {id}",
       unlinkTelegram: "Կապը բացել",
       unlinking: "Ես այն բացում եմ…",
-      tgSent: "Հղված: {n}",
+      tgSent: "Ընդունվել է: {n}",
       tgNotSent: "Չուղարկվել: {n}",
       telegramTitle: "Տելեգրամ",
       telegramHint: "Ստանալու համար կոդը և կառավարելու ձեր բաժանորդագրությունը բոտի միջոցով",

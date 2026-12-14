@@ -1226,7 +1226,7 @@ export const tk: EnDict<typeof ru> = {
       linked: "baglanyşdyrylan · {id}",
       unlinkTelegram: "Baglamagy aç",
       unlinking: "Men ony bagyndan açýaryn…",
-      tgSent: "iberilen: {n}",
+      tgSent: "serwer kabul etdi: {n}",
       tgNotSent: "iberilmýar: {n}",
       telegramTitle: "Telegram",
       telegramHint: "Kody almak we bot arkaly abunalygyňyzy dolandyrmak",

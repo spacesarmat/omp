@@ -1226,7 +1226,7 @@ export const uz: EnDict<typeof ru> = {
       linked: "ulangan · {id}",
       unlinkTelegram: "Bo'shat",
       unlinking: "Men uni bo'shatyapman…",
-      tgSent: "yuborilgan: {n}",
+      tgSent: "server qabul qildi: {n}",
       tgNotSent: "yuborilmagan: {n}",
       telegramTitle: "Telegram",
       telegramHint: "Kodni olish va bot orqali obunasini boshqarish",

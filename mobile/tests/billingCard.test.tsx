@@ -63,14 +63,13 @@ afterEach(() => {
 });
 
 describe('OMP subscription card', () => {
-  it('says what became of the findings: sent, or still waiting', async () => {
+  it('says what became of the findings: accepted by the server, or still waiting', async () => {
     localStorage.setItem('tsp.subsReportState', JSON.stringify({ at: Date.now(), ok: true, n: 3 }));
     await act(async () => render(<OmpJackettCard />, el));
     await flush();
-    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('отправлено: 3');
+    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('принято сервером: 3');
 
-    // a dead network: the card counts what is waiting for the next cycle
-    localStorage.setItem('tsp.subsReportState', JSON.stringify({ at: Date.now(), ok: false, n: 0 }));
+    // a successful send does not hide what is still waiting for a cycle with network
     localStorage.setItem('tsp.subsReportQueue', JSON.stringify(['{"items":[1,2]}']));
     act(() => render(null, el));
     await act(async () => render(<OmpJackettCard />, el));

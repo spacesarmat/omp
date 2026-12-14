@@ -151,44 +151,72 @@ function post(ctx: SourceContext, payload: string, send?: Send): Promise<boolean
 }
 
 async function sendOrQueue(ctx: SourceContext, payload: string, send?: Send): Promise<boolean> {
-  const took = await post(ctx, payload, send);
   const n = itemsOf(payload);
-  if (took) {
-    noteState(true, n);
-    return true;
-  }
-  const list = queued();
-  if (list.indexOf(payload) < 0) list.push(payload);
-  saveQueue(list);
-  noteState(false, n);
-  return false;
+  // durable first: a background check does not wait for this request, and the page can be destroyed while it is
+  // still in flight (Android drops the bridge replies after finish). If the answer never arrives, the batch is
+  // already stored and a later cycle sends it
+  enqueue(payload);
+  const took = await post(ctx, payload, send);
+  if (took) drop(payload);
+  noteState(took, took ? n : 0);
+  return took;
 }
+
+/** Adds a batch to the queue unless the same one is already waiting; keeps the newest QUEUE_MAX. */
+function enqueue(payload: string): void {
+  const list = queued();
+  if (list.indexOf(payload) >= 0) return;
+  list.push(payload);
+  saveQueue(list);
+}
+
+/** Removes one delivered batch, reading the queue as it is now (another cycle may have appended to it). */
+function drop(payload: string): void {
+  const list = queued();
+  const i = list.indexOf(payload);
+  if (i < 0) return;
+  list.splice(i, 1);
+  saveQueue(list);
+}
+
+let draining: Promise<{ sent: number; left: number }> | null = null;
 
 /**
  * Sends what earlier cycles could not deliver (oldest first). Stops at the first failure, so a device without
- * network does not spend a timeout per batch. Returns how many batches billing took and how many are left.
+ * network does not spend a timeout per batch. Each success removes just that batch from the queue as it is now,
+ * so a report appended by a check running alongside survives. One flush at a time: a second caller joins the one
+ * in flight instead of racing it.
  */
-export async function flushReports(ctx: SourceContext, send?: Send): Promise<{ sent: number; left: number }> {
-  const list = queued();
-  if (!list.length) return { sent: 0, left: 0 };
-  const left: string[] = [];
+export function flushReports(ctx: SourceContext, send?: Send): Promise<{ sent: number; left: number }> {
+  if (draining) return draining;
+  draining = runFlush(ctx, send).then(
+    (r) => {
+      draining = null;
+      return r;
+    },
+    () => {
+      draining = null;
+      return { sent: 0, left: queued().length };
+    },
+  );
+  return draining;
+}
+
+async function runFlush(ctx: SourceContext, send?: Send): Promise<{ sent: number; left: number }> {
+  const batch = queued();
   let sent = 0;
-  for (let i = 0; i < list.length; i++) {
-    const payload = list[i];
+  for (let i = 0; i < batch.length; i++) {
+    const payload = batch[i];
     const took = await post(ctx, payload, send);
-    if (took) {
-      sent++;
-      noteState(true, itemsOf(payload));
-      continue;
+    if (!took) {
+      noteState(false, 0);
+      return { sent: sent, left: queued().length };
     }
-    left.push(payload);
-    noteState(false, 0);
-    // the rest waits for a cycle that can reach the server
-    left.push(...list.slice(i + 1));
-    break;
+    drop(payload);
+    sent++;
+    noteState(true, itemsOf(payload));
   }
-  saveQueue(left);
-  return { sent: sent, left: left.length };
+  return { sent: sent, left: queued().length };
 }
 
 /** Batches waiting for a cycle that reaches the server. */

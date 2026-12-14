@@ -1226,7 +1226,7 @@ export const ka: EnDict<typeof ru> = {
       linked: "დაკავშირებული · {id}",
       unlinkTelegram: "გაუხსენი",
       unlinking: "ვხსნი...",
-      tgSent: "გადმოგზავნილი: {n}",
+      tgSent: "მიღებულია: {n}",
       tgNotSent: "არ გაიგზავნა: {n}",
       telegramTitle: "ტელეგრამა",
       telegramHint: "კოდის მისაღებად და თქვენი გამოწერის სამართავად ბოტის მეშვეობით",

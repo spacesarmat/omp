@@ -1171,7 +1171,7 @@ export const en: EnDict<typeof ru> = {
       linked: 'linked · {id}',
       unlinkTelegram: 'Unlink',
       unlinking: 'Unlinking…',
-      tgSent: "sent: {n}",
+      tgSent: "accepted by the server: {n}",
       tgNotSent: "not sent: {n}",
       telegramTitle: 'Telegram',
       telegramHint: 'Get the code and manage the subscription in the bot',

@@ -1156,7 +1156,7 @@ export const uk: typeof ru = {
       linked: "прив’язано · {id}",
       unlinkTelegram: "Відв’язати",
       unlinking: "Відв’язую…",
-      tgSent: "надіслано: {n}",
+      tgSent: "прийнято сервером: {n}",
       tgNotSent: "не надіслано: {n}",
       telegramTitle: "Telegram",
       telegramHint: "Щоб отримувати код і керувати підпискою в боті",
