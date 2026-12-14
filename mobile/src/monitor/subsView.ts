@@ -11,7 +11,7 @@ import { qualityOf } from '../../../src/sources/view';
 import { phoneSourceContext } from '../searchContext';
 import { showToast } from '../ui/toast';
 import { reloadMonitor } from './ui';
-import { isSubHeld, rememberCheck } from './subHold';
+import { isSubHeld, lastCheck, rememberCheck, setLastCheck, type CheckOutcome } from './subHold';
 
 // ye as a char code: the guard strips regex literals but not string literals
 const YE = String.fromCharCode(0x435);
@@ -194,10 +194,17 @@ export function checkSubNow(id: string): Promise<void> {
       const lost = (r.lost || []).length > 0;
       if (answered && !lost) rememberCheck(id, Date.now());
       reloadMonitor();
-      if (lost) showToast(t('monitor.sub.checkError'));
-      else if (!answered) showToast(offline() ? t('common.offlineTitle') : t('news.noAnswerLater'));
-      else if (r.first) showToast(t('news.subFirstCheck'));
-      else showToast(r.findings.length ? t('monitor.foundNew', { n: r.findings.length }) : t('monitor.noNew'));
+      let kind: CheckOutcome = 'none';
+      let n = 0;
+      if (lost) kind = 'error';
+      else if (!answered) kind = offline() ? 'offline' : 'noanswer';
+      else if (r.first) kind = 'first';
+      else if (r.findings.length) {
+        kind = 'found';
+        n = r.findings.length;
+      }
+      setLastCheck(id, kind, Date.now(), n);
+      showToast(outcomeText(kind, n));
     });
   } catch (e) {
     run = Promise.reject(e);
@@ -205,6 +212,32 @@ export function checkSubNow(id: string): Promise<void> {
   return run.catch(() => {
     end();
     // the check itself broke (a source threw): say that, not «sites silent»
-    showToast(offline() ? t('common.offlineTitle') : t('monitor.sub.checkError'));
+    const kind: CheckOutcome = offline() ? 'offline' : 'error';
+    setLastCheck(id, kind, Date.now(), 0);
+    showToast(outcomeText(kind, 0));
   });
+}
+
+/** What a finished check says. The same words stay on the row and on the screen after the toast is gone. */
+function outcomeText(kind: CheckOutcome, n: number): string {
+  if (kind === 'found') return t('monitor.foundNew', { n: n });
+  if (kind === 'none') return t('monitor.noNew');
+  if (kind === 'first') return t('news.subFirstCheck');
+  if (kind === 'noanswer') return t('news.noAnswerLater');
+  if (kind === 'offline') return t('common.offlineTitle');
+  return t('monitor.sub.checkError');
+}
+
+/**
+ * The state line of a subscription: the outcome of its last manual check, or null when there was none or it is
+ * older than a day (then it is history, and the check log under the button already says it).
+ */
+export function checkStateText(id: string, now: number = Date.now()): string | null {
+  const last = lastCheck(id, now);
+  return last ? outcomeText(last.kind, last.n) : null;
+}
+
+/** True when a manual check of this subscription is remembered: the button then offers a repeat by name. */
+export function hasCheckedSub(id: string, now: number = Date.now()): boolean {
+  return lastCheck(id, now) !== null;
 }

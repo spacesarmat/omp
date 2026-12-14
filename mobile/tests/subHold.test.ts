@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkCount, isSubHeld, rememberCheck, setSubHeld, withoutHeld } from '../src/monitor/subHold';
+import { checkCount, CHECK_STATE_MS, isSubHeld, lastCheck, rememberCheck, setLastCheck, setSubHeld, withoutHeld } from '../src/monitor/subHold';
 
 beforeEach(() => localStorage.clear());
 
@@ -15,5 +15,24 @@ describe('manual subscription pause and check count', () => {
   it('keeps counting after the stored timestamps are capped', () => {
     for (let i = 0; i < 9; i++) rememberCheck('s', i);
     expect(checkCount('s')).toBe(9);
+  });
+
+  it('remembers the outcome of the last check and forgets it after a day', () => {
+    expect(lastCheck('s')).toBeNull();
+    setLastCheck('s', 'found', 1000, 3);
+    expect(lastCheck('s', 1000)).toEqual({ at: 1000, kind: 'found', n: 3 });
+    expect(lastCheck('s', 1000 + CHECK_STATE_MS)).not.toBeNull();
+    expect(lastCheck('s', 1000 + CHECK_STATE_MS + 1)).toBeNull();
+    // the newest run wins
+    setLastCheck('s', 'error', 2000, 0);
+    expect(lastCheck('s', 2000)).toEqual({ at: 2000, kind: 'error', n: 0 });
+  });
+
+  it('ignores junk in the store instead of showing a state', () => {
+    localStorage.setItem('tsp.subLastCheck', JSON.stringify({ a: null, b: { at: 0, kind: 'found', n: 1 }, c: { at: 5, kind: 'nope', n: 1 }, d: { at: 5, kind: 'none' } }));
+    expect(lastCheck('a')).toBeNull();
+    expect(lastCheck('b')).toBeNull();
+    expect(lastCheck('c')).toBeNull();
+    expect(lastCheck('d', 5)).toEqual({ at: 5, kind: 'none', n: 0 });
   });
 });

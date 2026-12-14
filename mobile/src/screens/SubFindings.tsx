@@ -6,7 +6,7 @@ import { SubSheet } from '../ui/SubSheet';
 import { useResultRows } from '../ui/useResultRows';
 import { goBack, navigate } from '../nav';
 import { monitorVersion, reloadMonitor } from '../monitor/ui';
-import { checkSubNow, checkingSubs, loadSubsSort, sortFindings } from '../monitor/subsView';
+import { checkStateText, checkSubNow, checkingSubs, hasCheckedSub, loadSubsSort, sortFindings } from '../monitor/subsView';
 import { WatchPrompt } from './News';
 import { shortTitle } from '../../../src/lib/libraryView';
 import { bestRelease } from '../../../src/monitor/bestRelease';
@@ -189,6 +189,10 @@ export function SubFindings({ id, finding, watch }: { id: string; finding?: stri
             </button>
           )}
           {sub.catalog && <SeriesNote kind={sub.catalog.kind} id={sub.catalog.id} />}
+          {(() => {
+            const state = busy ? '' : checkStateText(id) || '';
+            return state ? <p class="m-small m-muted" data-sub-state>{state}</p> : null;
+          })()}
           {checks > 0 && <p class="m-small m-muted" data-sub-checks>{t('monitor.sub.checks', { n: checks })}</p>}
           {checkTimes(id).length > 0 && (
             <ul class="m-sub-log" data-sub-log>
@@ -212,7 +216,7 @@ export function SubFindings({ id, finding, watch }: { id: string; finding?: stri
             </>
           ) : (
             <button type="button" class="m-btn m-btn-primary m-btn-sm m-sub-check" data-check-sub disabled={busy} onClick={() => void checkSubNow(id)}>
-              {busy ? t('news.checking') : t('news.checkNow')}
+              {busy ? t('news.checking') : hasCheckedSub(id) ? t('news.checkAgain') : t('news.checkNow')}
             </button>
           )}
           {target && prompt && (

@@ -3,7 +3,53 @@ import { loadJson, saveJson } from '../../../src/store/storage';
 
 const HOLD_KEY = 'tsp.subHold';
 const LOG_KEY = 'tsp.subChecks';
+const LAST_KEY = 'tsp.subLastCheck';
 const LOG_MAX = 8;
+
+/** How long the outcome of a check is shown as the state of the subscription (a day, then it is history). */
+export const CHECK_STATE_MS = 24 * 60 * 60 * 1000;
+
+/** What a finished manual check told the person; the same words are shown again as the state of the row. */
+export type CheckOutcome = 'found' | 'none' | 'first' | 'noanswer' | 'offline' | 'error';
+
+interface LastRow {
+  at: number;
+  kind: CheckOutcome;
+  n: number;
+}
+
+const OUTCOMES: CheckOutcome[] = ['found', 'none', 'first', 'noanswer', 'offline', 'error'];
+
+/**
+ * Remembers the outcome of the last manual check. A toast disappears in a few seconds, and a check that was
+ * started and then left behind (the person scrolled away, the screen closed) had nothing to show when they came
+ * back - the row and the subscription screen read this instead.
+ */
+export function setLastCheck(id: string, kind: CheckOutcome, at: number, n: number): void {
+  const all = loadJson<unknown>(LAST_KEY, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v)) as { [k: string]: unknown };
+  all[id] = { at: Math.round(at) || 0, kind, n: Math.max(0, Math.round(n) || 0) };
+  saveJson(LAST_KEY, all);
+}
+
+/** The last outcome, or null when there is none, it is older than a day, or the store holds junk. */
+export function lastCheck(id: string, now: number = Date.now()): LastRow | null {
+  const all = loadJson<unknown>(LAST_KEY, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v)) as { [k: string]: unknown };
+  const v = Object.prototype.hasOwnProperty.call(all, id) ? all[id] : null;
+  if (!v || typeof v !== 'object') return null;
+  const row = v as { at?: unknown; kind?: unknown; n?: unknown };
+  if (typeof row.at !== 'number' || !isFinite(row.at) || row.at <= 0) return null;
+  if (OUTCOMES.indexOf(row.kind as CheckOutcome) < 0) return null;
+  if (now - row.at > CHECK_STATE_MS) return null;
+  return { at: row.at, kind: row.kind as CheckOutcome, n: typeof row.n === 'number' && isFinite(row.n) && row.n > 0 ? Math.round(row.n) : 0 };
+}
+
+/** Forgets the outcome (a check of the background cycle, or a subscription leaving the pause). */
+export function clearLastCheck(id: string): void {
+  const all = loadJson<unknown>(LAST_KEY, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v)) as { [k: string]: unknown };
+  if (!Object.prototype.hasOwnProperty.call(all, id)) return;
+  delete all[id];
+  saveJson(LAST_KEY, all);
+}
 
 interface CheckRow {
   n: number;
