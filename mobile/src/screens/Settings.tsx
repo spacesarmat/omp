@@ -8,6 +8,7 @@ import { activeServer, client, serverHost } from '../../../src/store/servers';
 import { activeTv } from '../tv/tvStore';
 import { tvState } from '../tv/tvClient';
 import { tvSearchOn, setTvSearch } from '../tv/phoneRpc';
+import { STORE_BUILD, storeHiddenRoute } from '../../../src/storeMode';
 import { tvOmpVersions, tvNeedsUpdate, tvOpensUpdate, openUpdateOnTv, type TvOmp } from '../tv/tvUpdate';
 import { errorMessage } from '../../../src/api/http';
 import { settings, updateSettings } from '../../../src/store/settings';
@@ -232,13 +233,23 @@ function PosterStorageRow() {
 /** The TV search switch: the TV searches torrent sites through this phone (PhoneRpcService). */
 function TvSearchRow() {
   const on = tvSearchOn.value;
+  // the store build keeps this link for the account state only - its RPC handler rejects tracker search - so the
+  // row must not promise a search it cannot do
+  const title = STORE_BUILD ? t('settings.tvSearchStore') : t('settings.tvSearch');
+  const hint = STORE_BUILD
+    ? on
+      ? t('settings.tvSearchStoreHint')
+      : t('sources.state.off')
+    : on
+      ? t('settings.tvSearchHint')
+      : t('settings.tvSearchOff');
   return (
     <div class="m-set-row tm" data-code="P11.4" data-row="tv-search-service">
       <div class="m-set-text">
-        <span>{t('settings.tvSearch')}</span>
-        <span class="m-muted m-small">{on ? t('settings.tvSearchHint') : t('settings.tvSearchOff')}</span>
+        <span>{title}</span>
+        <span class="m-muted m-small">{hint}</span>
       </div>
-      <Switch on={on} label={t('settings.tvSearch')} onToggle={() => void setTvSearch(!on)} />
+      <Switch on={on} label={title} onToggle={() => void setTvSearch(!on)} />
     </div>
   );
 }
@@ -656,19 +667,20 @@ export function Settings() {
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),
-    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
-    install: rowOn(t('install.assistant.title')),
+    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff'), t('settings.tvSearchStore'), t('settings.tvSearchStoreHint')].join(' ')),
+    // a row whose screen this build closes must not be offered (and must not swallow the «nothing found» message)
+    install: !storeHiddenRoute('install') && rowOn(t('install.assistant.title')),
     watchFrom: rowOn([t('settings.watchFrom'), whereLine].join(' ')),
-    phone: rowOn([t('settings.phoneServer'), t('sources.flare.works'), t('settings.localNotDownloaded'), t('settings.localStopped')].join(' ')),
+    phone: !storeHiddenRoute('localServer') && rowOn([t('settings.phoneServer'), t('sources.flare.works'), t('settings.localNotDownloaded'), t('settings.localStopped')].join(' ')),
     player: rowOn([t('player.videoPlayer'), t('player.askShort'), t('player.embeddedPlayerPhone'), t('player.p2160AppPhone'), t('player.builtinPlayerPhone')].join(' ')),
     language: rowOn([t('settings.language.title'), languageName('system'), languageName('ru'), languageName('en')].join(' ')),
     history: rowOn([t('settings.sharedHistory'), t('settings.sharedHistoryOn'), t('settings.sharedHistoryOff')].join(' ')),
     prebuffer: rowOn([t('settings.prebufferMetered'), t('settings.prebufferMeteredHint')].join(' ')),
     audiobooks: rowOn(t('audiobooks.title')),
-    sources: rowOn(t('settings.whereSearch')),
+    sources: !storeHiddenRoute('sources') && rowOn(t('settings.whereSearch')),
     seeds: rowOn([t('settings.liveSeeds'), t('settings.liveSeedsHint')].join(' ')),
     rank: rowOn([t('settings.helpRank'), t('settings.helpRankHint')].join(' ')),
-    monitor: rowOn([t('settings.followNew'), t('sources.state.off')].join(' ')),
+    monitor: !storeHiddenRoute('monitor') && rowOn([t('settings.followNew'), t('sources.state.off')].join(' ')),
     testMode: rowOn([t('settings.testModeTitle'), t('settings.testModeHint')].join(' ')),
     testSize: rowOn(t('settings.testLabelSize')),
     version: rowOn([t('settings.version'), APP_VERSION, t('whatsNew.title'), betaBadge()].join(' ')),

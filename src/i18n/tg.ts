@@ -167,6 +167,8 @@ export const tg: EnDict<typeof ru> = {
     tvSearch: "Барои телевизор ҷустуҷӯ кунед",
     tvSearchHint: "Телевизор тавассути ин телефон сигналро меҷӯяд.",
     tvSearchOff: "Off – телевизор ҷустуҷӯҳоро танҳо тавассути сервери худ анҷом медиҳад",
+    tvSearchStore: "Алоқа бо телевизор",
+    tvSearchStoreHint: "Телевизор тавассути ин телефон обунаро мегирад, дар ин сохта ҷустуҷӯи тақсимот хомӯш аст",
     tvOmp: "OMP дар телевизион",
     tvOmpNewer: "{installed} – {latest} ҳаст",
     tvOmpLatest: "{installed} – версияи охирин",

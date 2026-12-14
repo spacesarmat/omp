@@ -4,6 +4,7 @@
 import '../../../src/store/settings';
 import { t } from '../../../src/i18n';
 import { checkSubscription } from '../../../src/monitor/check';
+import { publicSearchEnabled } from '../../../src/storeMode';
 import { registerBuiltinSources } from '../../../src/sources/builtin';
 import { ensureOmpJackettSources } from '../../../src/sources/ompJackett';
 import { createSecretStore, createSourceHttp } from '../../../src/sources/http';
@@ -17,7 +18,8 @@ import { installSubPosters, lookupSubPoster } from '../../../src/monitor/subPost
 
 const port = windowRpcPort();
 if (port) {
-  registerBuiltinSources();
+  // the store build must not be a tracker proxy for the TV: the trackers are not even registered in this page
+  if (publicSearchEnabled()) registerBuiltinSources();
   const bridge = createRpcBridge(port);
   const readOnly = () => Promise.reject(new Error(t('notify.readOnly')));
   // the bridge, not OmpNative: this WebView has no Capacitor plugin, and TMDB is fetched the same way as a TV search
@@ -39,7 +41,7 @@ if (port) {
       reloadIndexers();
       return allSources();
     },
-    prepareSources: () => ensureOmpJackettSources(ctx),
+    prepareSources: publicSearchEnabled() ? () => ensureOmpJackettSources(ctx) : undefined,
     ctx: () => ctx,
     now: () => Date.now(),
     checkSubscription: (sub, from) => checkSubscription(ctx, sub, { from }),

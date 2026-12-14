@@ -169,6 +169,8 @@ export const ru = {
     tvSearch: 'Искать для телевизора',
     tvSearchHint: 'Телевизор ищет раздачи через этот телефон',
     tvSearchOff: 'Выключено - телевизор ищет только через свой сервер',
+    tvSearchStore: 'Связь с телевизором',
+    tvSearchStoreHint: 'Телевизор получает через этот телефон подписку, поиск раздач в этой сборке выключен',
     tvOmp: 'OMP на телевизоре',
     tvOmpNewer: '{installed} - есть {latest}',
     tvOmpLatest: '{installed} - последняя версия',

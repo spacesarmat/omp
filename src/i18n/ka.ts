@@ -167,6 +167,8 @@ export const ka: EnDict<typeof ru> = {
     tvSearch: "ტელევიზორის ძიება",
     tvSearchHint: "ტელევიზორი ამ ტელეფონის მეშვეობით ეძებს სიგნალს",
     tvSearchOff: "გამორთულია – ტელევიზორი ძიებას მხოლოდ საკუთარი სერვერის მეშვეობით ახდენს",
+    tvSearchStore: "TV connection",
+    tvSearchStoreHint: "The TV gets its subscription through this phone, release search is off in this build",
     tvOmp: "OMP ტელევიზორში",
     tvOmpNewer: "{installed} – არის {latest}",
     tvOmpLatest: "{installed} – უახლესი ვერსია",

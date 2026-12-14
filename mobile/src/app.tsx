@@ -7,6 +7,7 @@ import { applyPairUrl, isPairUrl } from './share/pairOpen';
 import { setPendingBillingCode } from '../../src/billing/session';
 import { loadPhoneReferral } from './lib/referralLoad';
 import { currentRoute, goBack, navigate, switchTab, setPendingLink, type MRoute } from './nav';
+import { storeHiddenRoute } from '../../src/storeMode';
 import { activeServer, client } from '../../src/store/servers';
 import { refreshTorrents } from '../../src/store/library';
 import { native } from './platform/native';
@@ -450,6 +451,11 @@ export function App() {
   const localPrompt = localUpdatePrompt.value;
   const componentOffer = componentPrompt.value;
   const tabRoot = TABS.includes(route.name);
+  // the store build ships no screen that looks for other people's releases: a restored tab, a deep link or an
+  // old notification lands on the library instead of opening one
+  useEffect(() => {
+    if (storeHiddenRoute(route.name)) switchTab({ name: 'library' });
+  }, [route.name]);
   // a «Обзор» title card keeps the bottom tabs with «Каталог» highlighted
   const showNav = tabRoot || route.name === 'title' || route.name === 'seasonCard' || route.name === 'series' || route.name === 'person';
   // swipe left / right between the bottom tabs

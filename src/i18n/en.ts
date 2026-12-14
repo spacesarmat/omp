@@ -167,6 +167,8 @@ export const en: EnDict<typeof ru> = {
     tvSearch: 'Search for the TV',
     tvSearchHint: 'The TV searches releases through this phone',
     tvSearchOff: 'Off - the TV searches only through its own server',
+    tvSearchStore: 'TV connection',
+    tvSearchStoreHint: 'The TV gets its subscription through this phone, release search is off in this build',
     tvOmp: 'OMP on the TV',
     tvOmpNewer: '{installed} - {latest} is available',
     tvOmpLatest: '{installed} - the latest version',

@@ -160,6 +160,8 @@ export const be: typeof ru = {
     tvSearch: "Шукаць для тэлевізара",
     tvSearchHint: "Тэлевізар шукае раздачы праз гэты тэлефон",
     tvSearchOff: "Выключана - тэлевізар шукае толькі праз свой сервер",
+    tvSearchStore: "Сувязь з тэлевізарам",
+    tvSearchStoreHint: "Тэлевізар атрымлівае праз гэты тэлефон падпіску, пошук раздачаў у гэтай зборцы выключаны",
     tvOmp: "OMP на тэлевізары",
     tvOmpNewer: "{installed} - ёсць {latest}",
     tvOmpLatest: "{installed} - апошняя версія",

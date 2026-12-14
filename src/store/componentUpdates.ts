@@ -11,6 +11,7 @@ import {
   type TorrReading,
 } from '../lib/componentVersions';
 import { settings } from './settings';
+import { STORE_BUILD } from '../storeMode';
 import { isObject, loadJson, saveJson } from './storage';
 
 const KEY = 'omp.componentUpdate';
@@ -108,6 +109,9 @@ export type ComponentCheckResult = 'update' | 'latest' | 'skipped' | 'error';
  * nothing is shown and the error is not thrown.
  */
 export function checkComponentUpdates(deps: ComponentCheckDeps): Promise<ComponentCheckResult> {
+  // the store build installs nothing itself: neither the 2160 Player APK nor a TorrServer binary comes from
+  // GitHub here, updates arrive from the store (a download prompt would also ask for the install permission)
+  if (STORE_BUILD) return Promise.resolve('latest');
   const now = deps.now === undefined ? Date.now() : deps.now;
   const gap = deps.minIntervalMs === undefined ? 0 : deps.minIntervalMs;
   if (!deps.manual && (!settings.value.updateCheck || (state.lastCheck > 0 && state.lastCheck <= now && now - state.lastCheck < gap))) {

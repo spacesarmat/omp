@@ -11,6 +11,7 @@ import { t, fmtNumber, fmtSize } from '../../../src/i18n';
 import { ru } from '../../../src/i18n/ru';
 import { en } from '../../../src/i18n/en';
 import { TORRSERVER_VERSION } from './torrserverVersion';
+import { STORE_BUILD } from '../../../src/storeMode';
 
 export const LOCAL_URL = 'http://127.0.0.1:8090';
 export const LOCAL_PORT = 8090;
@@ -269,6 +270,12 @@ export async function autostartLocal(): Promise<void> {
  * open the update sheet. Safe to call on launch and when the app returns to the foreground.
  */
 export async function checkLocalServerUpdate(): Promise<'update' | 'latest' | 'skipped'> {
+  // the store build never downloads a binary (updates come from the store, TorrServer the user installs himself),
+  // so an outdated one must not raise the sheet with a download button
+  if (STORE_BUILD) {
+    localUpdatePrompt.value = null;
+    return 'latest';
+  }
   await refreshLocalServer();
   const st = localServer.value;
   if (!st.supported || st.binary !== 'outdated') {

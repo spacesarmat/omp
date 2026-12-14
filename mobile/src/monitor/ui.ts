@@ -12,6 +12,7 @@ import { loadJson, saveJson } from '../../../src/store/storage';
 import { getSubscription, unseenCount } from '../../../src/monitor/subs';
 import { loadLastRun, loadMonitorSettings, type MonitorSettings, type MonitorSummary } from '../../../src/monitor/settings';
 import { BETTER_ID, EPISODES_ID } from '../../../src/monitor/types';
+import { STORE_BUILD } from '../../../src/storeMode';
 import { holdOnboarding } from '../../../src/onboarding/gate';
 
 /** Bumped whenever the monitor stores may have changed (a background run, an edit, the app back in front). */
@@ -42,7 +43,10 @@ export function newsBadge(): number {
 /** Schedules (or cancels) the periodic check with the given settings; harmless when repeated. */
 export function applySchedule(s: MonitorSettings = loadMonitorSettings()): Promise<void> {
   if (!monitorNative.available) return Promise.resolve();
-  return monitorNative.schedule({ enabled: s.enabled, hours: s.hours, wifiOnly: s.wifiOnly }).catch(() => {});
+  // the store build has no subscription checks (they search public trackers on a schedule), and passing false here
+  // also cancels a periodic task that an earlier sideload build of the same app left in WorkManager
+  const enabled = STORE_BUILD ? false : s.enabled;
+  return monitorNative.schedule({ enabled, hours: s.hours, wifiOnly: s.wifiOnly }).catch(() => {});
 }
 
 const ASKED_KEY = 'tsp.monitorNotifyAsked';
