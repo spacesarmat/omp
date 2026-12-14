@@ -182,6 +182,22 @@ describe('reportFindings offline queue', () => {
     expect(queue().map((p: string) => JSON.parse(p).items[0].title)).toEqual(['новая']);
   });
 
+  it('skips a batch that left the queue while the flush was running', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'первая')], () => Promise.reject(new Error('offline')));
+    await reportFindings({} as never, sub({ id: 'other' }), [finding(H2, 'вторая')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(2);
+    const sent: string[] = [];
+    const out = await flushReports({} as never, (_c, body) => {
+      sent.push(JSON.parse(body.payload).subscriptionId);
+      // the person switched the second subscription off and back on while the first one was on the wire
+      if (sent.length === 1) dropQueuedFor('other');
+      return Promise.resolve({ status: 200 });
+    });
+    expect(sent).toEqual(['s1']);
+    expect(out.sent).toBe(1);
+    expect(queue()).toEqual([]);
+  });
+
   it('wakes the screen when the queue or the state changes', async () => {
     const before = reportTick.value;
     await reportFindings({} as never, sub(), [finding(H, 'Дюна')], () => Promise.reject(new Error('offline')));

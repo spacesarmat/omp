@@ -282,6 +282,9 @@ async function runFlush(ctx: SourceContext, send?: Send): Promise<{ sent: number
   let sent = 0;
   for (let i = 0; i < batch.length; i++) {
     const payload = batch[i];
+    // dropped while this cycle runs (the notices were switched off and back on, or the subscription deleted
+    // and re-added): the snapshot still holds it, the queue does not
+    if (queued().indexOf(payload) < 0) continue;
     // notices were switched off or the subscription deleted while this waited for a network: it must not be
     // announced later as news of a subscription nobody asks about anymore
     if (!stillWants(payload)) {
