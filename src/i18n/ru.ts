@@ -1199,6 +1199,8 @@ export const ru = {
       linked: 'привязан · {id}',
       unlinkTelegram: 'Отвязать',
       unlinking: 'Отвязываю…',
+      tgSent: 'отправлено: {n}',
+      tgNotSent: 'не отправлено: {n}',
       telegramTitle: 'Telegram',
       telegramHint: 'Чтобы получать код и управлять подпиской в боте',
       codeFromLink: 'Код из ссылки подставлен - нажмите «Подключить»',

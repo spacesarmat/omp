@@ -24,6 +24,7 @@ import {
   startTelegramLink,
 } from '../../../src/sources/ompJackett';
 import { phoneSourceContext } from '../searchContext';
+import { lastReportState } from '../../../src/monitor/subsReport';
 import { TextField } from '../ui/TextField';
 import { askConfirm } from '../ui/confirm';
 import { billShown, formatPayAmount, paymentDate, paymentKind } from '../../../src/lib/accountBill';
@@ -215,6 +216,16 @@ export function OmpJackettCard() {
             {linkBusy ? t('sources.billing.linking') : t('sources.billing.linkTelegram')}
           </button>
         )}
+        {/* what became of the findings: sent, or still waiting for a cycle that reaches the server */}
+        {(() => {
+          const st = lastReportState();
+          if (!st) return null;
+          return (
+            <p class="m-small m-muted" data-tg-report>
+              {st.ok ? t('sources.billing.tgSent', { n: st.n }) : t('sources.billing.tgNotSent', { n: st.queued })}
+            </p>
+          );
+        })()}
       </div>
 
       {session ? (

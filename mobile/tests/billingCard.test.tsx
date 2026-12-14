@@ -63,6 +63,21 @@ afterEach(() => {
 });
 
 describe('OMP subscription card', () => {
+  it('says what became of the findings: sent, or still waiting', async () => {
+    localStorage.setItem('tsp.subsReportState', JSON.stringify({ at: Date.now(), ok: true, n: 3 }));
+    await act(async () => render(<OmpJackettCard />, el));
+    await flush();
+    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('отправлено: 3');
+
+    // a dead network: the card counts what is waiting for the next cycle
+    localStorage.setItem('tsp.subsReportState', JSON.stringify({ at: Date.now(), ok: false, n: 0 }));
+    localStorage.setItem('tsp.subsReportQueue', JSON.stringify(['{"items":[1,2]}']));
+    act(() => render(null, el));
+    await act(async () => render(<OmpJackettCard />, el));
+    await flush();
+    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('не отправлено: 2');
+  });
+
   it('shows the disconnected notice until a new code works', async () => {
     setBillingNotice('revoked');
     await act(async () => render(<OmpJackettCard />, el));

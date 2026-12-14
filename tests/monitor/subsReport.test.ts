@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { flushReports, lastReportState, QUEUE_MAX, REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
 import type { Finding, Subscription } from '../../src/monitor/types';
 
 const H = 'a'.repeat(40);
@@ -61,6 +61,59 @@ describe('reportSubscriptionOff', () => {
     expect(await reportSubscriptionOff({} as never, 's1', () => Promise.resolve({ status: 401 }))).toBe(false);
     expect(await reportSubscriptionOff({} as never, 's1', () => Promise.resolve({ ok: true }))).toBe(true);
     expect(await reportSubscriptionOff({} as never, 's1', () => Promise.reject(new Error('offline')))).toBe(false);
+  });
+});
+
+describe('reportFindings offline queue', () => {
+  beforeEach(() => localStorage.clear());
+  const queue = () => JSON.parse(localStorage.getItem('tsp.subsReportQueue') || '[]');
+
+  it('keeps a batch billing did not take and sends it on a later cycle', async () => {
+    const payload = [finding(H, 'Дюна 2160p')];
+    // the device is offline during the check
+    expect(await reportFindings({} as never, sub(), payload, () => Promise.reject(new Error('offline')))).toBe(false);
+    expect(queue().length).toBe(1);
+    expect(JSON.parse(queue()[0]).items[0].infohash).toBe(H);
+    expect(lastReportState()).toMatchObject({ ok: false });
+    // a later cycle reaches the server: the queued batch goes out and the queue empties
+    const sent: string[] = [];
+    const res = await flushReports({} as never, (_c, body) => {
+      sent.push(body.payload);
+      return Promise.resolve({ status: 200 });
+    });
+    expect(res).toEqual({ sent: 1, left: 0 });
+    expect(JSON.parse(sent[0]).items[0].infohash).toBe(H);
+    expect(queue()).toEqual([]);
+    expect(lastReportState()).toMatchObject({ ok: true, n: 1 });
+  });
+
+  it('stops at the first batch a dead network refuses and keeps the rest', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'одна')], () => Promise.resolve({ status: 200 }));
+    await reportFindings({} as never, sub(), [finding(H2, 'вторая')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(1);
+    // two batches wait; the network is still dead
+    await reportFindings({} as never, sub({ id: 's2' }), [finding('c'.repeat(40), 'третья')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(2);
+    const out = await flushReports({} as never, () => Promise.reject(new Error('offline')));
+    expect(out).toEqual({ sent: 0, left: 2 });
+    expect(queue().length).toBe(2);
+  });
+
+  it('does not grow past the ceiling and never stores the same batch twice', async () => {
+    for (let i = 0; i < QUEUE_MAX + 5; i++) {
+      await reportFindings({} as never, sub(), [finding(i.toString(16).padStart(40, '0'), 'раздача ' + i)], () => Promise.reject(new Error('offline')));
+    }
+    expect(queue().length).toBe(QUEUE_MAX);
+    // the same findings again: one entry, not two notices in Telegram later
+    const again = finding('d'.repeat(40), 'повтор');
+    await reportFindings({} as never, sub(), [again], () => Promise.reject(new Error('offline')));
+    const before = queue().length;
+    await reportFindings({} as never, sub(), [again], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(before);
+  });
+
+  it('reports no state until something was actually attempted', () => {
+    expect(lastReportState()).toBeNull();
   });
 });
 

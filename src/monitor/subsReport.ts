@@ -4,6 +4,7 @@
 // is offline simply misses that one batch (the next check reports its own new finds).
 import { billingPost } from '../billing/client';
 import { withDeviceToken } from '../billing/tokens';
+import { loadJson, saveJson } from '../store/storage';
 import type { SourceContext } from '../sources/types';
 import type { Finding, Subscription } from './types';
 
@@ -78,17 +79,119 @@ export function reportSubscriptionOff(ctx: SourceContext, subId: string, send?: 
 
 /**
  * Posts the new finds of one subscription. Resolves to whether billing took them; never rejects and never
- * throws, because a check must not fail because of a notice.
+ * throws, because a check must not fail because of a notice. What billing did not take is queued (queue below)
+ * and sent again on a later cycle - before, a device that was offline during a check lost that batch for good:
+ * the finds are already marked seen on the phone, so the next check has nothing new to report.
  */
 export function reportFindings(ctx: SourceContext, sub: Subscription, findings: Finding[], send?: Send): Promise<boolean> {
   const payload = buildReport(sub, findings);
   if (!payload) return Promise.resolve(false);
+  return sendOrQueue(ctx, payload, send);
+}
+
+const QUEUE_KEY = 'tsp.subsReportQueue';
+const STATE_KEY = 'tsp.subsReportState';
+/** Batches kept for a later cycle; older ones are dropped, the newest win. */
+export const QUEUE_MAX = 20;
+
+function queued(): string[] {
+  const raw = loadJson<unknown>(QUEUE_KEY, [], Array.isArray);
+  return Array.isArray(raw) ? raw.filter((s) => typeof s === 'string' && s) : [];
+}
+
+function saveQueue(list: string[]): void {
+  saveJson(QUEUE_KEY, list.slice(-QUEUE_MAX));
+}
+
+function itemsWaiting(): number {
+  return queued().reduce((sum, payload) => sum + itemsOf(payload), 0);
+}
+
+/** How the last delivery attempt went, for the account screen: sent, failed, and what is still waiting. */
+export interface ReportState {
+  at: number;
+  ok: boolean;
+  n: number;
+  /** Releases still waiting for a cycle that reaches the server. */
+  queued: number;
+}
+
+export function lastReportState(): ReportState | null {
+  const raw = loadJson<unknown>(STATE_KEY, null, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as { at?: unknown; ok?: unknown; n?: unknown };
+  if (typeof v.at !== 'number' || !isFinite(v.at) || v.at <= 0 || typeof v.ok !== 'boolean') return null;
+  return { at: v.at, ok: v.ok, n: typeof v.n === 'number' && isFinite(v.n) && v.n > 0 ? Math.round(v.n) : 0, queued: itemsWaiting() };
+}
+
+function noteState(ok: boolean, n: number): void {
+  saveJson(STATE_KEY, { at: Date.now(), ok: ok, n: n });
+}
+
+function itemsOf(payload: string): number {
   try {
-    return Promise.resolve((send || sender)(ctx, { payload })).then(
+    const parsed = JSON.parse(payload) as { items?: unknown };
+    return Array.isArray(parsed.items) ? parsed.items.length : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+/** One attempt: the injected sender or the live one; a throw counts as a failure, never as an error up. */
+function post(ctx: SourceContext, payload: string, send?: Send): Promise<boolean> {
+  const fn = send || sender;
+  try {
+    return Promise.resolve(fn(ctx, { payload })).then(
       (res) => !!(res && (res.ok === true || res.status === 200)),
       () => false,
     );
   } catch (e) {
     return Promise.resolve(false);
   }
+}
+
+async function sendOrQueue(ctx: SourceContext, payload: string, send?: Send): Promise<boolean> {
+  const took = await post(ctx, payload, send);
+  const n = itemsOf(payload);
+  if (took) {
+    noteState(true, n);
+    return true;
+  }
+  const list = queued();
+  if (list.indexOf(payload) < 0) list.push(payload);
+  saveQueue(list);
+  noteState(false, n);
+  return false;
+}
+
+/**
+ * Sends what earlier cycles could not deliver (oldest first). Stops at the first failure, so a device without
+ * network does not spend a timeout per batch. Returns how many batches billing took and how many are left.
+ */
+export async function flushReports(ctx: SourceContext, send?: Send): Promise<{ sent: number; left: number }> {
+  const list = queued();
+  if (!list.length) return { sent: 0, left: 0 };
+  const left: string[] = [];
+  let sent = 0;
+  for (let i = 0; i < list.length; i++) {
+    const payload = list[i];
+    const took = await post(ctx, payload, send);
+    if (took) {
+      sent++;
+      noteState(true, itemsOf(payload));
+      continue;
+    }
+    left.push(payload);
+    noteState(false, 0);
+    // the rest waits for a cycle that can reach the server
+    left.push(...list.slice(i + 1));
+    break;
+  }
+  saveQueue(left);
+  return { sent: sent, left: left.length };
+}
+
+/** Batches waiting for a cycle that reaches the server. */
+export function queuedReports(): number {
+  return queued().length;
 }

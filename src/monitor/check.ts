@@ -8,7 +8,7 @@ import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from 
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
 import { addFindings, bestRank, findingsOf, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
-import { reportFindings } from './subsReport';
+import { flushReports, reportFindings } from './subsReport';
 import type { Finding, Subscription } from './types';
 
 /** searchAll or a test double. */
@@ -212,6 +212,9 @@ export function checkSubscriptions(ctx: SourceContext, opts?: CheckAllOptions): 
   const o = opts || {};
   const subs = o.subs || loadSubs();
   const at = o.now === undefined ? Date.now() : o.now;
+  // a cycle that reaches the server also delivers what an earlier offline cycle could not: those finds are
+  // already marked seen on the phone, so nothing else would ever offer them again
+  void flushReports(ctx);
   const results: SubCheckResult[] = [];
   const limit = Math.max(1, o.concurrency || 2);
   let next = 0;
