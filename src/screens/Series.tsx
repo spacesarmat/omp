@@ -31,6 +31,7 @@ import { cleanFileName, comingEpisodes, seasonEpisodes, showOf, type ShowInfo } 
 import { baseName, naturalCompare, parseEpisode, playableFiles, stripExt, type TorrentFile } from '../lib/episodes';
 import { externalNoteText } from '../lib/externalNote';
 import { libraryTitle } from '../lib/libraryView';
+import { seriesTitle } from '../lib/cleanNames';
 import { STORE_BUILD } from '../storeMode';
 import { buildTorrentQueue } from '../player/queue';
 import { currentRoute, goBack, navigate, type Route } from '../ui/nav';
@@ -479,7 +480,7 @@ function Body({ group, asked }: { group: SeriesGroup; asked?: number }) {
 
   const pill = card ? seriesPill(card, now) : null;
   const meta = card ? heroMeta(card) : groupLabel(group);
-  const title = card && card.title ? card.title : libraryTitle(group.named).title;
+  const title = seriesTitle(group, card);
   const seasonMeta = card ? card.seasons.filter((s) => s.number === season)[0] : undefined;
   const posterUrl = (seasonMeta && seasonMeta.poster) || (card && card.poster) || '';
 

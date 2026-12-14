@@ -30,8 +30,24 @@ export function seriesGroupOf(tor: Torrent, list: Torrent[]): SeriesGroup | null
 
 /** The name of a series card: the matched TMDB show's in the UI language, else the short title of its named torrent. */
 export function seriesName(g: SeriesGroup): string {
-  const card = cachedSeriesMatch(g.key);
+  return seriesTitle(g, cachedSeriesMatch(g.key));
+}
+
+/**
+ * The same rule with the card the caller already has (the screens look it up themselves to re-render on it):
+ * a verified TMDB title wins, the short release title is the fallback. One place, so no surface can drift into
+ * showing a file name or a raw tracker title.
+ */
+export function seriesTitle(g: SeriesGroup, card: { title?: string } | null | undefined): string {
   return card && card.title ? card.title : libraryTitle(g.named).title;
+}
+
+/**
+ * The name of one film: the TMDB title saved for any of its releases, else the short release title. The rule
+ * `torrentName` applies to a whole library, exposed for the tiles that already know their sibling hashes.
+ */
+export function filmTitle(tor: { hash: string; title?: string; name?: string; data?: string }, siblings?: string[]): string {
+  return movieNameFor([tor.hash].concat(siblings || [])) || libraryTitle(tor).title;
 }
 
 /** The name of a torrent: the matched TMDB show's (as the series screen and the phone show it), else the short title. */

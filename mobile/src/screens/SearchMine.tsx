@@ -7,6 +7,7 @@ import { settings } from '../../../src/store/settings';
 import { sortTorrents } from '../../../src/lib/librarySearch';
 import { groupLabel, groupSize } from '../../../src/lib/seriesGroups';
 import { libraryTitle } from '../../../src/lib/libraryView';
+import { seriesTitle } from '../../../src/lib/cleanNames';
 import { cachedSeriesMatch, seriesMatchVersion } from '../../../src/lib/seriesMatch';
 import { navigate } from '../nav';
 import { routeForTorrent } from '../audiobooks/route';
@@ -21,10 +22,7 @@ function open(it: PhoneItem): void {
 }
 
 function nameOf(it: PhoneItem): string {
-  if (it.kind === 'series') {
-    const card = cachedSeriesMatch(it.key);
-    return card && card.title ? card.title : libraryTitle(it.named).title;
-  }
+  if (it.kind === 'series') return seriesTitle(it, cachedSeriesMatch(it.key));
   return libraryTitle(it.kind === 'torrent' ? it.tor : it.lead).title;
 }
 

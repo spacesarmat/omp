@@ -19,6 +19,7 @@ import { saveProgress, reloadProgress, serverViewed } from '../../src/store/prog
 import { TorrServerClient } from '../../src/api/torrserver';
 import { posterImageSize } from '../../src/catalog/tmdb';
 import { applyLanguageSetting } from '../../src/i18n';
+import { rememberMovie, resetMovieNames } from '../../src/lib/movieNames';
 import type { Torrent } from '../../src/api/types';
 
 function files(names: string[]) {
@@ -1081,5 +1082,34 @@ describe('Library in English', () => {
     await flush();
     expect(byText('Start the server')).toBeTruthy();
     expect(byText('Retry')).toBeTruthy();
+  });
+});
+
+// The rule «a verified TMDB title, else the short release title» must hold on the tile itself: the complaint
+// was a file name in «Моего» after a restart, which happened because the match was only read on the torrent
+// screen. Nothing here opens that screen.
+describe('Library tile names', () => {
+  beforeEach(() => resetMovieNames());
+  afterEach(() => resetMovieNames());
+
+  it('a film matched once is named by TMDB on the tile, not by its release file', async () => {
+    setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
+    listSpy.mockResolvedValue({ items: T });
+    torrents.value = T;
+    // a title the release line does not contain: only a saved TMDB match can put it on the tile
+    rememberMovie('h2', { id: 550, title: 'Тихий сигнал: Пробуждение', year: 2026 });
+    mount();
+    await flush();
+    expect(el.textContent).toContain('Тихий сигнал: Пробуждение');
+    expect(el.textContent).not.toContain('Тихий сигнал 2160p');
+  });
+
+  it('a film nobody matched yet keeps the short release title, not a file name', async () => {
+    setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
+    listSpy.mockResolvedValue({ items: T });
+    torrents.value = T;
+    mount();
+    await flush();
+    expect(el.textContent).toContain('Neon Rivers');
   });
 });
