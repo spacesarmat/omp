@@ -466,6 +466,7 @@ function SyncRow() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<SyncDeviceRow[] | null>(null);
+  const [devicesLoading, setDevicesLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [v2, setV2] = useState(() => syncV2Status());
   void tick;
@@ -520,7 +521,13 @@ function SyncRow() {
   }, [blocked]);
   function showDevices() {
     setOpen(true);
-    fetchSyncDevices().then((rows) => setDevices(rows), () => setDevices(null));
+    // an unanswered request is not a failed one: without this the first open said «could not load» on a
+    // working server, and on a slow network the lie stayed visible for the whole request
+    setDevicesLoading(true);
+    fetchSyncDevices().then(
+      (rows) => { setDevicesLoading(false); setDevices(rows); },
+      () => { setDevicesLoading(false); setDevices(null); },
+    );
   }
   const status = blocked
     ? t('settings.syncNeedSub')
@@ -575,8 +582,10 @@ function SyncRow() {
         <div class="m-set-row">
           <div class="m-set-text">
             <span>{t('settings.syncDevicesTitle')}</span>
-            {devices === null ? <span class="m-muted m-small">{t('discover.pageFailed')}</span> : null}
-            {devices && devices.length === 0 ? <span class="m-muted m-small">{t('settings.syncNoDevices')}</span> : null}
+            {/* while the request runs nothing is claimed; an error appears only after a finished failure, and an
+                empty answer stays «no other devices» */}
+            {!devicesLoading && devices === null ? <span class="m-muted m-small" data-devices-failed>{t('discover.pageFailed')}</span> : null}
+            {!devicesLoading && devices && devices.length === 0 ? <span class="m-muted m-small">{t('settings.syncNoDevices')}</span> : null}
             {devices ? devices.map((d) => (
               <span class="m-muted m-small" key={d.id}>{d.self ? t('settings.syncThis') : (d.name || d.id.slice(0, 8))}</span>
             )) : null}

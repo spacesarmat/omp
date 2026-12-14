@@ -1055,6 +1055,49 @@ describe('Sync V2 status', () => {
   });
 });
 
+describe('Settings: the device list', () => {
+  // the sheet opens before the answer arrives: while it waits, the screen must claim nothing at all
+  it('says nothing while the list loads, and «could not load» only after a failed request', async () => {
+    const { setSyncEnabled } = await import('../../src/store/deviceDb');
+    act(() => setSyncEnabled(true));
+    saveBillingSession({ token: '', access: 'a1.x', accessExp: Date.now() + 3600e3, paidUntil: Date.now() + 3600e3, id: 'r1' });
+    let release: (v: unknown) => void = () => undefined;
+    // the screen also syncs on mount: only the device list request is held open here
+    vi.stubGlobal('fetch', vi.fn((url: string) => String(url).indexOf('/v1/sync/devices') >= 0
+      ? new Promise((resolve) => { release = resolve; })
+      : Promise.resolve({ status: 200, json: () => Promise.resolve({ ok: true, records: [], nextSeq: 0 }), text: () => Promise.resolve('{"devices":[]}') })));
+    const el = mount();
+    const sync = () => el.querySelector('[data-row="sync"]') as HTMLElement;
+    const about = Array.from(el.querySelectorAll('button.m-link')).find((b) => (b.textContent || '').length > 0);
+    expect(about).toBeTruthy();
+    act(() => (about as HTMLButtonElement).click());
+    expect(sync().textContent).toContain('Устройства');
+    // open, unanswered: neither an error nor an empty list
+    expect(sync().querySelector('[data-devices-failed]')).toBeNull();
+    expect(sync().textContent).not.toContain('Пока нет других устройств');
+    await act(async () => {
+      release({ status: 500, json: () => Promise.resolve({}), text: () => Promise.resolve('') });
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+    });
+    expect(sync().querySelector('[data-devices-failed]')!.textContent).toBe('Не удалось загрузить');
+    vi.unstubAllGlobals();
+  });
+
+  it('an empty answer stays «no other devices», not an error', async () => {
+    const { setSyncEnabled } = await import('../../src/store/deviceDb');
+    act(() => setSyncEnabled(true));
+    saveBillingSession({ token: '', access: 'a1.x', accessExp: Date.now() + 3600e3, paidUntil: Date.now() + 3600e3, id: 'r1' });
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ status: 200, json: () => Promise.resolve({ ok: true, records: [], nextSeq: 0 }), text: () => Promise.resolve('{"devices":[]}') })));
+    const el = mount();
+    const block = el.querySelector('[data-row="sync"]') as HTMLElement;
+    act(() => (block.querySelector('.m-link') as HTMLButtonElement).click());
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+    expect(block.querySelector('[data-devices-failed]')).toBeNull();
+    expect(block.textContent).toContain('Пока нет других устройств');
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('Settings: the sync action row', () => {
   it('puts «Синхронизировать сейчас» in the block column, not in a card of its own', async () => {
     const { setSyncEnabled } = await import('../../src/store/deviceDb');
