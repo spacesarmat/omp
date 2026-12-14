@@ -681,6 +681,9 @@ export function Settings() {
     hints: rowOn([t('settings.resetHints'), t('settings.hintsAgain')].join(' ')),
     support: rowOn(t('settings.support')),
     advanced: rowOn(t('settings.advanced')),
+    // the legal row is always rendered (a store rule), but its title still has to count as a search hit, or the
+    // screen claims «ничего не найдено» above the row that matches the words
+    privacy: rowOn(t('settings.privacy')),
   };
   const any = Object.keys(rows).some((k) => rows[k as keyof typeof rows]);
 

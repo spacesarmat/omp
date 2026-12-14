@@ -57,8 +57,8 @@ describe('privacy policy pages', () => {
 
   it('states the eleven policy topics and a support block that reuses footer contacts', () => {
     expect([...ru.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
-      '1. Ваши медиа и история остаются в вашей сети',
-      '2. Диагностика выключена, пока её не включат',
+      '1. Ваши медиа остаются в вашей сети',
+      '2. Диагностика и отчёты о сбоях',
       '3. Метаданные (TMDB)',
       '4. Аккаунт не требуется',
       '5. Реклама в приложении для телефона',
@@ -70,8 +70,8 @@ describe('privacy policy pages', () => {
       '11. Поддержка',
     ]);
     expect([...en.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
-      '1. Your media and history stay on your network',
-      '2. Optional diagnostics (off until you turn it on)',
+      '1. Your media stay on your network',
+      '2. Diagnostics and crash reports',
       '3. Metadata (TMDB)',
       '4. No account required',
       '5. Advertising in the phone app',
@@ -115,6 +115,10 @@ describe('privacy policy pages', () => {
       // terms must be actual periods (a number of days), not "as long as needed" everywhere
       const dated = rows.filter((tr) => /\d+\s*(?:день|дней|суток|day|days)/i.test(tr.textContent || '')).length;
       expect(dated).toBeGreaterThanOrEqual(Math.ceil(rows.length / 2));
+      // the server copy of playback positions really exists (pushProgress sends it to /v1/progress), so the table
+      // must name it: a policy that says the opposite is what the store rejected
+      expect(rows.some((tr) => /(позиц|position|progress)/i.test(tr.textContent || '') && /(синхрониза|sync)/i.test(tr.textContent || ''))).toBe(true);
+      expect(page.documentElement.outerHTML).not.toMatch(/на серверах разработчика не хранится|never stored on developer servers/i);
     }
   });
 

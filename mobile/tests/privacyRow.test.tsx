@@ -75,4 +75,17 @@ describe('Settings: the privacy policy row', () => {
     });
     expect(row()).not.toBeNull();
   });
+
+  it('counts as a search hit instead of claiming nothing was found', async () => {
+    mount();
+    await flush();
+    await act(async () => {
+      const input = el.querySelector('[data-settings-search]') as HTMLInputElement;
+      input.value = 'Политика конфиденциальности';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // the row is always rendered, so the screen must not report an empty result above it
+    expect(row()).not.toBeNull();
+    expect(el.querySelector('[data-settings-empty]')).toBeNull();
+  });
 });
