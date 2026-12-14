@@ -4,6 +4,7 @@ import { billingGet, billingPost } from '../billing/client';
 import { billingSession } from '../billing/session';
 import { deviceId } from '../billing/session';
 import { withDeviceToken } from '../billing/tokens';
+import { syncEnabled } from '../store/deviceDb';
 import { nativeSourceHttp } from '../platform/androidNative';
 import type { SourceContext } from '../sources/types';
 import { episodeProgressKey, progressTitleKey } from './tracks';
@@ -110,7 +111,8 @@ export function pickContinue(localSec: number, remote: RemoteProgress | null): n
 
 export function fetchProgress(titleKey: string, episodeKey: string): Promise<RemoteProgress | null> {
   const ctx = progressContext();
-  if (!ctx || !billingSession() || !titleKey) return Promise.resolve(null);
+  // the switch in Settings is the promise the policy makes: with it off no title leaves the phone either way
+  if (!ctx || !billingSession() || !titleKey || !syncEnabled()) return Promise.resolve(null);
   const q = '/v1/progress?titleKey=' + encodeURIComponent(titleKey) + '&episodeKey=' + encodeURIComponent(episodeKey || '');
   return withDeviceToken(ctx, (headers) => billingGet(ctx, q, { headers: headers, timeoutMs: 8000 })).then(
     (res) => (res.status >= 200 && res.status < 300 ? parseProgressBody(res.text) : null),
@@ -120,7 +122,9 @@ export function fetchProgress(titleKey: string, episodeKey: string): Promise<Rem
 
 export function pushProgress(row: ProgressPush): void {
   const ctx = progressContext();
-  if (!ctx || !billingSession() || !row.titleKey || !row.episodeKey) return;
+  // local saving and the TorrServer mark stay untouched: only the server copy follows the Sync switch
+  if (!ctx || !billingSession() || !syncEnabled()) return;
+  if (!row.titleKey || !row.episodeKey) return;
   if (!(row.positionSec >= 0)) return;
   const body: { [k: string]: string } = {
     titleKey: row.titleKey,

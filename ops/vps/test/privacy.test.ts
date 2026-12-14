@@ -112,9 +112,13 @@ describe('privacy policy pages', () => {
         expect(cells).toHaveLength(4);
         for (const td of cells) expect((td.textContent || '').trim().length).toBeGreaterThan(0);
       }
-      // terms must be actual periods (a number of days), not "as long as needed" everywhere
+      // what the developer server keeps must carry a concrete limit (days or a ring size); rows about the user's
+      // own device or a third-party policy are allowed to point elsewhere
+      const onServer = rows.filter((tr) => /(сервер разработчика|developer server)/i.test(tr.textContent || ''));
+      expect(onServer.length).toBeGreaterThanOrEqual(6);
+      for (const tr of onServer) expect(/\d/.test(tr.textContent || ''), (tr.textContent || '').slice(0, 40)).toBe(true);
       const dated = rows.filter((tr) => /\d+\s*(?:день|дней|суток|day|days)/i.test(tr.textContent || '')).length;
-      expect(dated).toBeGreaterThanOrEqual(Math.ceil(rows.length / 2));
+      expect(dated).toBeGreaterThanOrEqual(4);
       // the server copy of playback positions really exists (pushProgress sends it to /v1/progress), so the table
       // must name it: a policy that says the opposite is what the store rejected
       expect(rows.some((tr) => /(позиц|position|progress)/i.test(tr.textContent || '') && /(синхрониза|sync)/i.test(tr.textContent || ''))).toBe(true);
