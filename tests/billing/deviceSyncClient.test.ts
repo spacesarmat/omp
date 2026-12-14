@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emitBillingChange, rememberLegacySync, saveBillingSession } from '../../src/billing/session';
-import { runDeviceSync, setSyncContext } from '../../src/billing/deviceSyncClient';
+import { fetchSyncDevices, runDeviceSync, setSyncContext } from '../../src/billing/deviceSyncClient';
 import { deviceRecords, putDeviceRecords, resetDeviceDb, syncEpoch } from '../../src/store/deviceDb';
 
 function ok(nextSeq: number) {
@@ -151,5 +151,30 @@ describe('runDeviceSync', () => {
     expect(await runDeviceSync()).toBe('ok');
     expect(syncEpoch()).toBeGreaterThan(epoch);
     expect(bodies[0]).not.toContain('progress:h:1');
+  });
+});
+
+// «no other devices» and «we could not ask» are different sentences on the screen, so they must be different values
+describe('fetchSyncDevices', () => {
+  it('returns the list the server sent', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ devices: [{ id: 'd1', name: 'Телевизор', lastAt: 5, self: true }] })),
+    })));
+    expect(await fetchSyncDevices()).toEqual([{ id: 'd1', name: 'Телевизор', lastAt: 5, self: true }]);
+  });
+
+  it('returns an empty list when the account really has no other devices', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ status: 200, text: () => Promise.resolve('{"devices":[]}') })));
+    expect(await fetchSyncDevices()).toEqual([]);
+  });
+
+  it('returns null when the server refuses, answers junk, or is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ status: 500, text: () => Promise.resolve('') })));
+    expect(await fetchSyncDevices()).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ status: 200, text: () => Promise.resolve('<html>') })));
+    expect(await fetchSyncDevices()).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    expect(await fetchSyncDevices()).toBeNull();
   });
 });

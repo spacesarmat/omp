@@ -255,16 +255,19 @@ export interface SyncDeviceRow {
   self: boolean;
 }
 
-/** Devices that have synced this account. Empty when the call cannot be made. */
-export function fetchSyncDevices(): Promise<SyncDeviceRow[]> {
-  const read = (status: number, text: string): SyncDeviceRow[] => {
-    if (status !== 200) return [];
+/**
+ * Devices that have synced this account, or null when the list could not be read. An empty list and a failed
+ * call are different things to say: the first is «no other devices», the second is «we do not know».
+ */
+export function fetchSyncDevices(): Promise<SyncDeviceRow[] | null> {
+  const read = (status: number, text: string): SyncDeviceRow[] | null => {
+    if (status !== 200) return null;
     let data: { devices?: SyncDeviceRow[] } = {};
     try {
       const parsed = JSON.parse(text || '{}');
       if (parsed && typeof parsed === 'object') data = parsed;
     } catch (e) {
-      return [];
+      return null;
     }
     return Array.isArray(data.devices) ? data.devices : [];
   };
@@ -272,16 +275,16 @@ export function fetchSyncDevices(): Promise<SyncDeviceRow[]> {
   if (ctx) {
     return withDeviceToken(ctx, (headers) => ctx.http.get(BILLING_ORIGIN + '/v1/sync/devices', { headers: headers, timeoutMs: 12000 })).then(
       (res) => read(res.status, res.text),
-      () => [],
+      () => null,
     );
   }
   const session = billingSession();
   const access = session && (session.access || session.token);
-  if (!access) return Promise.resolve([]);
+  if (!access) return Promise.resolve(null);
   return fetch(BILLING_ORIGIN + '/v1/sync/devices', {
     headers: { authorization: 'Bearer ' + access, 'x-device-id': deviceId() },
   }).then(
-    (res) => res.text().then((text) => read(res.status, text)),
-    () => [],
+    (res) => res.text().then((text) => read(res.status, text), () => null),
+    () => null,
   );
 }
