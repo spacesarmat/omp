@@ -24,7 +24,7 @@ import {
   startTelegramLink,
 } from '../../../src/sources/ompJackett';
 import { phoneSourceContext } from '../searchContext';
-import { lastReportState, queuedReports } from '../../../src/monitor/subsReport';
+import { lastReportState, queuedReports, reportTick } from '../../../src/monitor/subsReport';
 import { TextField } from '../ui/TextField';
 import { askConfirm } from '../ui/confirm';
 import { billShown, formatPayAmount, paymentDate, paymentKind } from '../../../src/lib/accountBill';
@@ -217,8 +217,10 @@ export function OmpJackettCard() {
           </button>
         )}
         {/* what became of the findings. Waiting is read from the queue itself: a batch is stored before the
-            request answers, so a page killed mid-send still shows what has not gone out */}
+            request answers, so a page killed mid-send still shows what has not gone out. reportTick is read to
+            re-render when a send finishes while this screen is open */}
         {(() => {
+          void reportTick.value;
           const waiting = queuedReports();
           const st = lastReportState();
           if (waiting > 0) {

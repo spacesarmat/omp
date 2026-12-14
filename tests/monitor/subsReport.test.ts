@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { saveSubs } from '../../src/monitor/subs';
-import { clearFlushBackoff, dropQueuedFor, flushReports, lastReportState, QUEUE_MAX, REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
+import { clearFlushBackoff, dropQueuedFor, flushReports, holdReport, lastReportState, reportTick, QUEUE_MAX, REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
 import type { Finding, Subscription } from '../../src/monitor/types';
 
 const H = 'a'.repeat(40);
@@ -151,6 +151,41 @@ describe('reportFindings offline queue', () => {
 
   it('reports no state until something was actually attempted', () => {
     expect(lastReportState()).toBeNull();
+  });
+
+  it('counts a release without an infohash as nothing to queue', () => {
+    // RuTracker and Anidub list rows with no hash until the detail page is opened: buildReport drops them, and
+    // that must not look like a lost report (it would keep the find unseen and show it as new forever)
+    holdReport({} as never, sub(), [finding('', 'Дюна без хэша')]);
+    expect(queue()).toEqual([]);
+  });
+
+  it('keeps the newest batch when the storage is full by dropping the oldest waiting ones', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'старая')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(1);
+    const real = Storage.prototype.setItem;
+    let writes = 0;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === 'tsp.subsReportQueue') {
+        writes++;
+        // the first attempt fails (a full phone), the retry after evicting the oldest waiting batch succeeds
+        if (writes === 1) throw new Error('quota exceeded');
+      }
+      return real.call(this, k, v);
+    };
+    try {
+      holdReport({} as never, sub({ id: 'other' }), [finding(H2, 'новая')]);
+    } finally {
+      Storage.prototype.setItem = real;
+    }
+    expect(writes).toBe(2);
+    expect(queue().map((p: string) => JSON.parse(p).items[0].title)).toEqual(['новая']);
+  });
+
+  it('wakes the screen when the queue or the state changes', async () => {
+    const before = reportTick.value;
+    await reportFindings({} as never, sub(), [finding(H, 'Дюна')], () => Promise.reject(new Error('offline')));
+    expect(reportTick.value).toBeGreaterThan(before);
   });
 
   it('waits before retrying a flush that the network refused', async () => {

@@ -3,6 +3,7 @@
 // that knows what was new. Reporting never blocks or breaks a check: it is fire and forget. A device that is
 // offline keeps the batch in a queue (queue below) and sends it on a later cycle, because the finds of that
 // batch are already marked seen on the phone and no next check would offer them again.
+import { signal } from '@preact/signals';
 import { billingPost } from '../billing/client';
 import { withDeviceToken } from '../billing/tokens';
 import { loadJson, saveJson } from '../store/storage';
@@ -102,8 +103,16 @@ function queued(): string[] {
 }
 
 function saveQueue(list: string[]): boolean {
-  return saveJson(QUEUE_KEY, list.slice(-QUEUE_MAX));
+  const ok = saveJson(QUEUE_KEY, list.slice(-QUEUE_MAX));
+  reportTick.value++;
+  return ok;
 }
+
+/**
+ * Bumped whenever the queue or the delivery state changes. The account screen reads it so the line updates when
+ * a send finishes while the screen is open - writing localStorage alone wakes nobody up.
+ */
+export const reportTick = signal(0);
 
 function subIdOf(payload: string): string {
   try {
@@ -158,6 +167,7 @@ export function lastReportState(): ReportState | null {
 
 function noteState(ok: boolean, n: number): void {
   saveJson(STATE_KEY, { at: Date.now(), ok: ok, n: n });
+  reportTick.value++;
 }
 
 function itemsOf(payload: string): number {
@@ -195,26 +205,31 @@ async function sendOrQueue(ctx: SourceContext, payload: string, send?: Send): Pr
 }
 
 /**
- * Puts the report in the queue synchronously and says whether storage kept it. `checkSubscription` needs the
- * answer before the network: a batch that fits neither in the queue nor later in the wire would be announced
- * never, while its finds are already marked seen - so the caller keeps those finds unseen instead.
+ * Puts the report in the queue synchronously and starts the send. Nothing here changes which results count as
+ * seen: a release the phone found stays found, and a notice that cannot be stored is reported by the log (a
+ * refused write is named there) rather than by showing the same release as new on every check.
  */
-export function holdReport(ctx: SourceContext, sub: Subscription, findings: Finding[], send?: Send): boolean {
+export function holdReport(ctx: SourceContext, sub: Subscription, findings: Finding[], send?: Send): void {
   const payload = buildReport(sub, findings);
-  if (!payload) return false;
-  const held = enqueue(payload);
+  if (!payload) return;
+  enqueue(payload);
   void post(ctx, payload, send).then((took) => {
     if (took) drop(payload);
     noteState(took, took ? itemsOf(payload) : 0);
   });
-  return held;
 }
 
-/** Adds a batch to the queue unless the same one is already waiting; keeps the newest QUEUE_MAX. */
+/**
+ * Adds a batch to the queue unless the same one is already waiting; keeps the newest QUEUE_MAX. A phone with a
+ * full storage gets one more try after dropping the oldest waiting batches: losing an old notice beats losing
+ * the release the person just found.
+ */
 function enqueue(payload: string): boolean {
   const list = queued();
   if (list.indexOf(payload) >= 0) return true;
   list.push(payload);
+  if (saveQueue(list)) return true;
+  list.splice(0, Math.max(1, Math.ceil(list.length / 4)));
   return saveQueue(list);
 }
 

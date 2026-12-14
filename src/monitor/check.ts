@@ -193,14 +193,10 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       }
       const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
       // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
-      // because the rest are already seen and would never be offered again
-      if (sub.notifyTelegram === true && saved.length && !holdReport(ctx, sub, saved)) {
-        // the queue itself did not fit into storage (a full phone) and the wire has not answered yet: should it
-        // fail too, these releases would never be announced, so they stay unseen and the next check tries again
-        saved.forEach((f) => {
-          lostEntry[seenEntry(f.result)] = true;
-        });
-      }
+      // because the rest are already seen and would never be offered again. The batch is put in the queue before
+      // the network answers, and a full storage makes room for it by dropping the oldest waiting notices - what
+      // a check found stays found either way, so nothing here changes which results count as seen
+      if (sub.notifyTelegram === true) void holdReport(ctx, sub, saved);
     }
     rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.
