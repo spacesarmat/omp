@@ -125,19 +125,31 @@ describe('desktop CI apt install', () => {
 });
 
 describe('macOS runners are switched off', () => {
-  it('keeps macos out of the smoke matrix', () => {
-    const line = (desktop.match(/^\s*os: \[.*\]$/m) || [''])[0].trim();
-    expect(line).toBe('os: [windows-latest, ubuntu-latest]');
+  it('publishes the switch from the changes job and keeps the matrix on that output', () => {
+    const changes = desktop.slice(desktop.indexOf('  changes:'), desktop.indexOf('  smoke:'));
+    expect(changes).toContain("MACOS_RUNNERS: 'false'");
+    expect(changes).toContain('macos: ${{ steps.macos.outputs.macos }}');
+    expect(changes).toContain('smoke_os=["windows-latest","ubuntu-latest"]');
+    expect(changes).toContain('smoke_os=["windows-latest","macos-latest","ubuntu-latest"]');
+    const matrix = desktop.slice(desktop.indexOf('  smoke:'), desktop.indexOf('runs-on: ${{ matrix.os }}'));
+    expect(matrix).toContain('os: ${{ fromJSON(needs.changes.outputs.smoke_os) }}');
   });
 
-  it('gates the mac packaging job on the flag and keeps the store queue waiting only on real jobs', () => {
-    expect(desktop).toContain("MACOS_RUNNERS: 'false'");
+  it('gates the mac packaging job on the switch and keeps the store queue waiting only on real jobs', () => {
     const pkg = desktop.slice(desktop.indexOf('package-macos:'), desktop.indexOf('package-linux:'));
-    expect(pkg).toContain("runs-on: macos-latest");
-    expect(pkg).toContain("env.MACOS_RUNNERS == 'true'");
+    expect(pkg).toContain('needs: [changes, smoke]');
+    expect(pkg).toContain("needs.changes.outputs.macos == 'true'");
+    expect(pkg).toContain('runs-on: macos-latest');
     const queue = desktop.slice(desktop.indexOf('queue-stores:'));
     expect(queue).toContain("needs.package-macos.result == 'skipped'");
     expect(queue).toContain("needs.package-windows.result == 'success'");
     expect(queue).toContain("needs.package-linux.result == 'success'");
+  });
+
+  it('avoids contexts GitHub forbids in a job-level if', () => {
+    // `env` is not available in jobs.<id>.if: such a workflow fails to parse and the run has zero jobs
+    for (const line of desktop.split('\n')) {
+      if (/^\s+if: \$\{\{/.test(line)) expect(line, line.trim()).not.toContain('env.');
+    }
   });
 });
