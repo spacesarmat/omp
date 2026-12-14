@@ -657,13 +657,15 @@ describe('Settings: the OMP account row', () => {
   it('shows five distinct account states in one style', async () => {
     const stateOf = (el: HTMLElement) => row(el).getAttribute('data-account-state');
     const toneOf = (el: HTMLElement) => (row(el).querySelector('span') || { className: '' }).className;
-
     // 1. no session and the server has not answered: claiming «sign in» would be premature
     let answer: (v: BillingAccount | null) => void = () => {};
     setAccountFetcher(() => new Promise((r) => (answer = r)));
     let el = mount();
     expect(stateOf(el)).toBe('checking');
-    expect(toneOf(el)).toBe('m-muted');
+    // the width cap of `.m-set-pick > .m-muted` (46% + ellipsis) is for secondary values; the state here is the
+    // main text of the row, so it carries m-account, which releases the cap
+    expect(toneOf(el)).toContain('m-account');
+    expect(toneOf(el)).toContain('m-muted');
     expect(row(el).textContent).toBe('Проверяю вход…');
     await act(async () => { answer(null); });
 
@@ -673,7 +675,7 @@ describe('Settings: the OMP account row', () => {
     el = mount();
     await flush();
     expect(stateOf(el)).toBe('active');
-    expect(toneOf(el)).toBe('m-ok');
+    expect(toneOf(el)).toContain('m-ok');
     expect(row(el).querySelector('[data-account-dot]')).toBeTruthy();
 
     // 3. the period passed: it used to say just «Вход выполнен», which hides the news
@@ -681,7 +683,7 @@ describe('Settings: the OMP account row', () => {
     el = mount();
     await flush();
     expect(stateOf(el)).toBe('expired');
-    expect(toneOf(el)).toBe('m-error');
+    expect(toneOf(el)).toContain('m-error');
     expect(row(el).textContent).toBe('Подписка закончилась');
     expect(row(el).querySelector('[data-account-dot]')).toBeNull();
 
@@ -690,7 +692,7 @@ describe('Settings: the OMP account row', () => {
     el = mount();
     await flush();
     expect(stateOf(el)).toBe('signedin');
-    expect(toneOf(el)).toBe('m-muted');
+    expect(toneOf(el)).toContain('m-muted');
     expect(row(el).textContent).toBe('Вход выполнен');
 
     // 5. signed out
@@ -698,8 +700,29 @@ describe('Settings: the OMP account row', () => {
     el = mount();
     await flush();
     expect(stateOf(el)).toBe('out');
-    expect(toneOf(el)).toBe('m-muted');
+    expect(toneOf(el)).toContain('m-muted');
     expect(row(el).textContent).toBe('Войти');
+  });
+
+  // the row can show «Подписка закончилась»; if that word is missing from the search text, searching for the
+  // very word on the screen hides the row
+  it('finds the account row by the state it shows', async () => {
+    saveBillingSession({ token: 'old', paidUntil: Date.now() - 86400000 });
+    const el = mount();
+    await flush();
+    expect(row(el).textContent).toBe('Подписка закончилась');
+    const type = async (text: string) => {
+      await act(async () => {
+        const i = el.querySelector('[data-settings-search]') as HTMLInputElement;
+        i.value = text;
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await type('закончилась');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+    // the plural form the row actually shows for a live subscription is in the index too
+    await type('остался');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
   });
 
   it('a phone with the token pair (empty legacy token) shows the subscription, never «Войти»', async () => {

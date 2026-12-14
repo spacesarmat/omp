@@ -415,7 +415,7 @@ function AccountRow() {
       aria-busy={view.kind === 'checking' ? 'true' : undefined}
       onClick={() => navigate({ name: 'account' })}
     >
-      <span class={tone}>
+      <span class={'m-account ' + tone}>
         {state === 'active' ? <span class="m-bill-dot" data-account-dot /> : null}
         {label}
       </span>
@@ -645,7 +645,7 @@ export function Settings() {
   const tvLine = tv ? shortDeviceName(tv.name) + ' · ' + tvPlatform : t('settings.notChosen');
   const rowOn = (text: string) => settingsHit(query, text);
   const rows = {
-    account: rowOn([t('settings.account'), t('common.signIn'), t('settings.signedIn'), t('settings.accountChecking'), t('settings.subscribedUntil', { date: '' })].join(' ')),
+    account: rowOn([t('settings.account'), t('common.signIn'), t('settings.signedIn'), t('settings.accountChecking'), t('settings.subscribedUntil', { date: '' }), t('sources.billing.expired'), tp('sources.billing.daysLeft', 1)].join(' ')),
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),
