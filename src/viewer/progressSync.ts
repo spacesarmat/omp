@@ -114,7 +114,11 @@ export function fetchProgress(titleKey: string, episodeKey: string): Promise<Rem
   // the switch in Settings is the promise the policy makes: with it off no title leaves the phone either way
   if (!ctx || !billingSession() || !titleKey || !syncEnabled()) return Promise.resolve(null);
   const q = '/v1/progress?titleKey=' + encodeURIComponent(titleKey) + '&episodeKey=' + encodeURIComponent(episodeKey || '');
-  return withDeviceToken(ctx, (headers) => billingGet(ctx, q, { headers: headers, timeoutMs: 8000 })).then(
+  return withDeviceToken(ctx, (headers) => {
+    // the switch can flip while the access token is being refreshed, so it is checked again right before the call
+    if (!syncEnabled()) return Promise.resolve({ status: 0, text: '', url: '' });
+    return billingGet(ctx, q, { headers: headers, timeoutMs: 8000 });
+  }).then(
     (res) => (res.status >= 200 && res.status < 300 ? parseProgressBody(res.text) : null),
     () => null,
   );
@@ -136,7 +140,11 @@ export function pushProgress(row: ProgressPush): void {
     writerSeq: String(row.writerSeq || 0),
     deviceId: deviceId(),
   };
-  withDeviceToken(ctx, (headers) => billingPost(ctx, '/v1/progress', body, { headers: headers, timeoutMs: 8000 })).then(
+  withDeviceToken(ctx, (headers) => {
+    // same for the push: a call queued before the switch flipped, and the 401 retry, must not overtake it
+    if (!syncEnabled()) return Promise.resolve({ status: 0, text: '', url: '' });
+    return billingPost(ctx, '/v1/progress', body, { headers: headers, timeoutMs: 8000 });
+  }).then(
     () => undefined,
     () => undefined,
   );

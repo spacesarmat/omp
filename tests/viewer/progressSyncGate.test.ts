@@ -10,7 +10,11 @@ vi.mock('../../src/billing/client', () => ({
   billingGet: (...a: unknown[]) => (get as (...x: unknown[]) => unknown)(...a),
   billingPost: (...a: unknown[]) => (post as (...x: unknown[]) => unknown)(...a),
 }));
-vi.mock('../../src/billing/tokens', () => ({ withDeviceToken: (_ctx: unknown, fn: (h: { [k: string]: string }) => Promise<unknown>) => fn({}) }));
+vi.mock('../../src/billing/tokens', () => ({
+  // the real helper waits for an access token first, so its callback runs a tick after the call: exactly the
+  // window where the switch can flip
+  withDeviceToken: (_ctx: unknown, fn: (h: { [k: string]: string }) => Promise<unknown>) => Promise.resolve().then(() => fn({})),
+}));
 vi.mock('../../src/billing/session', () => ({ billingSession: () => (signed.on ? { accessToken: 'a', refreshToken: 'r' } : null), deviceId: () => 'dev-1' }));
 
 import { fetchProgress, pushProgress, setProgressContext } from '../../src/viewer/progressSync';
@@ -51,6 +55,18 @@ describe('progress sync follows the Sync switch', () => {
     expect(post).not.toHaveBeenCalled();
     expect(await fetchProgress('dune-2021', '')).toBeNull();
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it('drops a call whose token was still resolving when the switch flipped', async () => {
+    setSyncEnabled(true);
+    pushProgress(row);
+    const fetching = fetchProgress('dune-2021', 's01e01');
+    // the switch moves before the token promise settles
+    setSyncEnabled(false);
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(post).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(await fetching).toBeNull();
   });
 
   it('still skips the call without a session', () => {
