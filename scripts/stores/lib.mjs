@@ -511,22 +511,46 @@ export function pruneVersionDirs(plan, dirs, version, channel) {
   return (dirs || []).filter((name) => name !== version);
 }
 
+const CHANNEL_MATCH = {
+  windows: (p) => p.includes('/winget/') || p === 'bucket/omp.json',
+  macos: (p) => p.startsWith('packaging/homebrew/'),
+  linux: (p) => p.startsWith('packaging/flatpak/') || p.startsWith('packaging/snap/'),
+  android: (p) => p.startsWith('fastlane/'),
+};
+
+const versionKey = (v) => String(v || '').split('.').map((n) => Number(n) || 0);
+
+/** Newest first; versions come from the tag, because a fixture has no version field of its own. */
+export function compareVersionsDesc(a, b) {
+  const x = versionKey(a);
+  const y = versionKey(b);
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+  }
+  return 0;
+}
+
 /**
- * Which release the committed manifests are validated against, chosen without requiring a Windows directory:
- * a single winget version still wins (the historical case), otherwise the newest stable fixture.
+ * Which release each committed channel must match. Channels are published independently - a release without a
+ * Windows installer updates Linux and macOS only - so one version for the whole tree is wrong: the validator
+ * would compare fresh Linux manifests against the last Windows fixture and report drift.
+ * `render` turns a fixture into its manifest map.
  */
-export function pickValidationVersion({ wingetDirs = [], fixtures = [] } = {}) {
-  const single = wingetDirs.length === 1 ? wingetDirs[0] : '';
-  if (single) return single;
-  const key = (v) => String(v || '').split('.').map((n) => Number(n) || 0);
-  const stable = fixtures.filter((f) => parseReleaseTag(f.tag || '').stable);
-  if (!stable.length) return '';
-  return stable.sort((a, b) => {
-    const x = key(a.version);
-    const y = key(b.version);
-    for (let i = 0; i < 3; i++) {
-      if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+export function pickChannelVersions(fixtures = [], render = () => ({})) {
+  const stable = (fixtures || []).filter((f) => parseReleaseTag(f.tag || '').stable);
+  const versions = [...new Set(stable.map((f) => parseReleaseTag(f.tag).version).filter(Boolean))].sort(compareVersionsDesc);
+  const out = {};
+  for (const channel of Object.keys(CHANNEL_MATCH)) {
+    out[channel] = { version: '', files: {} };
+    for (const version of versions) {
+      const fixture = stable.find((f) => parseReleaseTag(f.tag).version === version);
+      const files = render(fixture) || {};
+      const mine = Object.fromEntries(Object.entries(files).filter(([path]) => CHANNEL_MATCH[channel](path)));
+      if (Object.keys(mine).length) {
+        out[channel] = { version, files: mine };
+        break;
+      }
     }
-    return 0;
-  })[0].version;
+  }
+  return out;
 }

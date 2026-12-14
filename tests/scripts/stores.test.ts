@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 // @ts-ignore plain .mjs script
-import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pruneVersionDirs, releaseFixture, renderRelease, pickValidationVersion, userBullets } from '../../scripts/stores/lib.mjs';
+import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pickChannelVersions, pruneVersionDirs, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
 
 const releaseYml = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n');
 const desktopYml = readFileSync('.github/workflows/desktop.yml', 'utf8').replace(/\r\n/g, '\n');
@@ -147,17 +147,32 @@ describe('partial releases keep the channels they cannot publish', () => {
     expect(pruneVersionDirs(null, ['0.30.4'], '0.30.5', 'windows')).toEqual([]);
   });
 
-  it('picks the validated version without needing a winget directory', () => {
-    const fixtures = [
-      { tag: 'v0.30.4', version: '0.30.4' },
-      { tag: 'v0.30.5', version: '0.30.5' },
-      { tag: 'v0.30.6-beta.1', version: '0.30.6-beta.1' },
-    ];
-    expect(pickValidationVersion({ wingetDirs: ['0.30.4'], fixtures })).toBe('0.30.4');
-    expect(pickValidationVersion({ wingetDirs: [], fixtures })).toBe('0.30.5');
-    expect(pickValidationVersion({ wingetDirs: ['0.30.4', '0.30.5'], fixtures })).toBe('0.30.5');
-    expect(pickValidationVersion({ wingetDirs: [], fixtures: [{ tag: 'v0.30.6-beta.2', version: '0.30.6-beta.2' }] })).toBe('');
-    expect(pickValidationVersion({ wingetDirs: [], fixtures: [] })).toBe('');
+  it('picks the version of every channel from the newest fixture that published it', () => {
+    // fixtures carry no version field of their own: it comes from the tag, and the asset names carry it too
+    const at = (release: typeof v030, version: string) => ({
+      ...release,
+      tag: `v${version}`,
+      assets: release.assets.map((asset: { name: string }) => ({ ...asset, name: asset.name.replace(/0\.30\.0/, version) })),
+    });
+    const windowsRelease = at(v030, '0.30.4');
+    const linuxOnlyRelease = {
+      ...at(v030, '0.30.5'),
+      assets: at(v030, '0.30.5').assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')),
+    };
+    const beta = { ...at(v030, '0.30.6-beta.1'), prerelease: true };
+    const render = (fixture: typeof v030) => renderRelease({ release: fixture, changelog: '', changelogEn: '' });
+    const picks = pickChannelVersions([windowsRelease, linuxOnlyRelease, beta], render);
+    // Windows stayed on the release that had an installer, Linux moved to the newer one that had none
+    expect(picks.windows.version).toBe('0.30.4');
+    expect(picks.linux.version).toBe('0.30.5');
+    expect(picks.macos.version).toBe('0.30.5');
+    expect(picks.android.version).toBe('0.30.5');
+    expect(Object.keys(picks.windows.files).every((p) => p.includes('/winget/') || p === 'bucket/omp.json')).toBe(true);
+    expect(picks.windows.files['packaging/flatpak/com.spacesarmat.omp.desktop.yml']).toBeUndefined();
+    expect(picks.linux.files['packaging/snap/snapcraft.yaml']).toBeTruthy();
+    // a beta publishes nothing
+    expect(pickChannelVersions([beta], render).windows.version).toBe('');
+    expect(pickChannelVersions([], render).linux).toEqual({ version: '', files: {} });
   });
 });
 

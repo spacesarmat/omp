@@ -1,34 +1,35 @@
-// Check committed store files against the fixture for the release version on disk.
+// Check committed store files against the fixture of the release that published each channel.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { matchingFixtures, pickValidationVersion, renderRelease } from './lib.mjs';
+import { pickChannelVersions, renderRelease } from './lib.mjs';
 
 const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 
 const wingetRoot = 'packaging/winget/manifests/s/Spacesarmat/OMP';
-let versions = [];
+let wingetDirs = [];
 try {
-  versions = readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory());
+  wingetDirs = readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory());
 } catch {
-  versions = [];
+  wingetDirs = [];
 }
 const fixtures = readdirSync(join(root, 'tests/fixtures/stores'))
   .filter((name) => name.endsWith('.json'))
   .map((name) => JSON.parse(read(`tests/fixtures/stores/${name}`)));
-// the version may come from a Windows-free release, so it is picked from the fixtures too
-const wanted = pickValidationVersion({ wingetDirs: versions, fixtures });
-const matches = wanted ? matchingFixtures(fixtures, wanted) : [];
-const files = matches.length === 1
-  ? renderRelease({
-    release: matches[0],
-    changelog: read('CHANGELOG.md'),
-    changelogEn: read('CHANGELOG.en.md'),
-  })
-  : {};
+const changelog = read('CHANGELOG.md');
+const changelogEn = read('CHANGELOG.en.md');
+// channels are published separately (a release without a Windows installer updates Linux and macOS only), so
+// every channel is compared with the newest fixture that actually produced its files
+const picks = pickChannelVersions(fixtures, (fixture) => renderRelease({ release: fixture, changelog, changelogEn }));
 const bad = [];
-if (!wanted) bad.push('no release version to validate (no winget directory and no stable fixture)');
-if (wanted && matches.length !== 1) bad.push(`expected one fixture for ${wanted}, found ${matches.length}`);
+for (const channel of Object.keys(picks)) {
+  if (!picks[channel].version) bad.push(`no fixture provides ${channel} manifests`);
+}
+// the winget directory on disk must be the version that published Windows
+if (picks.windows.version && wingetDirs.length && !wingetDirs.includes(picks.windows.version)) {
+  bad.push(`winget directory ${wingetDirs.join(', ')} does not hold ${picks.windows.version}`);
+}
+const files = Object.fromEntries(Object.values(picks).flatMap((p) => Object.entries(p.files)));
 for (const [path, body] of Object.entries(files)) {
   let onDisk = '';
   try {
