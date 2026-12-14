@@ -167,6 +167,8 @@ export const az: EnDict<typeof ru> = {
     tvSearch: "TV axtar",
     tvSearchHint: "TV bu telefon vasitəsilə siqnal axtarır.",
     tvSearchOff: "Off – TV yalnız öz serveri vasitəsilə axtarış aparır",
+    tvSearchStore: "Televizor ilə əlaqə",
+    tvSearchStoreHint: "Televizor bu telefon vasitəsilə abunəni alır, bu versiyada axtarış söndürülüb",
     tvOmp: "TV-də OMP",
     tvOmpNewer: "{installed} – {latest} var",
     tvOmpLatest: "{installed} – ən son versiya",

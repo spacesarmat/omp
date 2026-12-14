@@ -287,6 +287,19 @@ describe('store build gates', () => {
     expect(componentPrompt.value).toBeNull();
   });
 
+  it('labels the TV link without promising a search this build cannot do', async () => {
+    const { setTvSearch } = await import('../src/tv/phoneRpc');
+    await setTvSearch(true);
+    mount(<Settings />);
+    await flush();
+    const row = el.querySelector('[data-row="tv-search-service"]') as HTMLElement;
+    expect(row).not.toBeNull();
+    const text = row.textContent || '';
+    expect(text).toContain('Связь с телевизором');
+    expect(text).toContain('выключен');
+    expect(text).not.toContain('ищет');
+  });
+
   it('serves the TV search server no trackers', async () => {
     vi.resetModules();
     const { createRpcHandler } = await import('../src/rpc/handler');

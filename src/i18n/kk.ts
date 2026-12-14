@@ -167,6 +167,8 @@ export const kk: EnDict<typeof ru> = {
     tvSearch: "Теледидарды іздеу",
     tvSearchHint: "Теледидар осы телефон арқылы сигнал іздеп жатыр.",
     tvSearchOff: "Off – теледидар іздеуді тек өз сервері арқылы жүзеге асырады",
+    tvSearchStore: "Теледидармен байланыс",
+    tvSearchStoreHint: "Теледидар осы телефон арқылы жазылымды алады, бұл нұсқада іздеу өшірулі",
     tvOmp: "Теледидардағы OMP",
     tvOmpNewer: "{installed} – {latest} бар",
     tvOmpLatest: "{installed} – соңғы нұсқа",

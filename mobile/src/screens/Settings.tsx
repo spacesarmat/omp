@@ -8,7 +8,7 @@ import { activeServer, client, serverHost } from '../../../src/store/servers';
 import { activeTv } from '../tv/tvStore';
 import { tvState } from '../tv/tvClient';
 import { tvSearchOn, setTvSearch } from '../tv/phoneRpc';
-import { storeHiddenRoute } from '../../../src/storeMode';
+import { STORE_BUILD, storeHiddenRoute } from '../../../src/storeMode';
 import { tvOmpVersions, tvNeedsUpdate, tvOpensUpdate, openUpdateOnTv, type TvOmp } from '../tv/tvUpdate';
 import { errorMessage } from '../../../src/api/http';
 import { settings, updateSettings } from '../../../src/store/settings';
@@ -232,13 +232,23 @@ function PosterStorageRow() {
 /** The TV search switch: the TV searches torrent sites through this phone (PhoneRpcService). */
 function TvSearchRow() {
   const on = tvSearchOn.value;
+  // the store build keeps this link for the account state only - its RPC handler rejects tracker search - so the
+  // row must not promise a search it cannot do
+  const title = STORE_BUILD ? t('settings.tvSearchStore') : t('settings.tvSearch');
+  const hint = STORE_BUILD
+    ? on
+      ? t('settings.tvSearchStoreHint')
+      : t('sources.state.off')
+    : on
+      ? t('settings.tvSearchHint')
+      : t('settings.tvSearchOff');
   return (
     <div class="m-set-row tm" data-code="P11.4" data-row="tv-search-service">
       <div class="m-set-text">
-        <span>{t('settings.tvSearch')}</span>
-        <span class="m-muted m-small">{on ? t('settings.tvSearchHint') : t('settings.tvSearchOff')}</span>
+        <span>{title}</span>
+        <span class="m-muted m-small">{hint}</span>
       </div>
-      <Switch on={on} label={t('settings.tvSearch')} onToggle={() => void setTvSearch(!on)} />
+      <Switch on={on} label={title} onToggle={() => void setTvSearch(!on)} />
     </div>
   );
 }
@@ -656,7 +666,7 @@ export function Settings() {
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),
-    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
+    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff'), t('settings.tvSearchStore'), t('settings.tvSearchStoreHint')].join(' ')),
     // a row whose screen this build closes must not be offered (and must not swallow the «nothing found» message)
     install: !storeHiddenRoute('install') && rowOn(t('install.assistant.title')),
     watchFrom: rowOn([t('settings.watchFrom'), whereLine].join(' ')),

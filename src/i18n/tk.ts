@@ -167,6 +167,8 @@ export const tk: EnDict<typeof ru> = {
     tvSearch: "Telewizion enjam gözläň",
     tvSearchHint: "TV bu telefon arkaly signal gözleýär.",
     tvSearchOff: "Off – telewizor gözlegleri diňe öz serweri arkaly amala aşyrylýar",
+    tvSearchStore: "Televizor bilen baglanyşyk",
+    tvSearchStoreHint: "Televizor bu telefon arkaly ýazgydy alýar, bu wersiýada gözleg öçürilen",
     tvOmp: "Telewideniýede OMP",
     tvOmpNewer: "{installed} – {latest} bar",
     tvOmpLatest: "{installed} – iň soňky wersiýa",

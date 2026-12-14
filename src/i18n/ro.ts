@@ -160,6 +160,8 @@ export const ro: typeof ru = {
     tvSearch: "Căutare pentru televizor",
     tvSearchHint: "Televizorul caută semnal prin intermediul acestui telefon",
     tvSearchOff: "Dezactivat – televizorul efectuează căutarea numai prin intermediul propriului server",
+    tvSearchStore: "Conectare la televizor",
+    tvSearchStoreHint: "Televizorul primește abonamentul prin acest telefon, căutarea este dezactivată în această versiune",
     tvOmp: "OMP pe televizor",
     tvOmpNewer: "{installed} - există {latest}",
     tvOmpLatest: "{installed} - ultima versiune",
