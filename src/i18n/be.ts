@@ -660,6 +660,7 @@ export const be: typeof ru = {
     issueDescribe: "(апішыце, што вы рабілі і што пайшло не так)",
     issueLastErrors: "Апошнія памылкі:",
     windowError: "Памылка: {msg}",
+    storageFailed: "Сховішча праграмы адхіліла запіс: {keys}",
     unknownError: "невядомая",
     noDescription: "без апісання",
     unhandled: "Неапрацаваная памылка: {msg}",

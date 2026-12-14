@@ -3,7 +3,7 @@
 // Every text is scrubbed before it is stored: no URLs beyond scheme + site kind, no IPs, hashes, magnets,
 // e-mails, secrets. Callers pass generic texts — never torrent titles.
 import { signal } from '@preact/signals';
-import { loadJson, saveJson, isObject } from '../store/storage';
+import { loadJson, onStorageFailure, saveJson, isObject } from '../store/storage';
 import { APP_VERSION } from '../version';
 import { t } from '../i18n';
 
@@ -527,7 +527,20 @@ export function installErrorHooks(): void {
     log('error', 'app', t('log.unhandled', { msg }));
   });
   window.addEventListener('pagehide', flushLog);
+  // a refused write used to be invisible: the app kept working from memory and the data was gone after a restart,
+  // with nothing in the log to explain it. One warn line per key (log() writes itself, so it must not re-enter)
+  onStorageFailure((keys) => {
+    if (reporting) return;
+    reporting = true;
+    try {
+      log('warn', 'app', t('log.storageFailed', { keys: keys.join(', ') }));
+    } finally {
+      reporting = false;
+    }
+  });
 }
+
+let reporting = false;
 
 /** First log line of a run. */
 export function logStart(platform: string): void {

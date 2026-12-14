@@ -660,6 +660,7 @@ export const ro: typeof ru = {
     issueDescribe: "(descrieți ce ați făcut și ce nu a mers bine)",
     issueLastErrors: "Ultimele erori:",
     windowError: "Eroare: {msg}",
+    storageFailed: "Memoria aplicației a refuzat scrierea: {keys}",
     unknownError: "necunoscută",
     noDescription: "fără descriere",
     unhandled: "Eroare neprelucrată: {msg}",

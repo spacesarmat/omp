@@ -709,6 +709,7 @@ export const tg: EnDict<typeof ru> = {
     issueDescribe: "(Лутфан тавсиф кунед, ки чӣ кор кардед ва чӣ ноком шуд)",
     issueLastErrors: "Хатоҳои охирин:",
     windowError: "Хато: {msg}",
+    storageFailed: "Хотираи барнома навиштанро қабул накард: {keys}",
     unknownError: "номаълум",
     noDescription: "бе тавсиф",
     unhandled: "Хатари ҳалнашуда: {msg}",

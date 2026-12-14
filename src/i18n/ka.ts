@@ -709,6 +709,7 @@ export const ka: EnDict<typeof ru> = {
     issueDescribe: "(გთხოვთ, აღწეროთ, რა გააკეთეთ და რა არასწორად წავიდა)",
     issueLastErrors: "ბოლო შეცდომები:",
     windowError: "შეცდომა: {msg}",
+    storageFailed: "შენახვა შეუძლებელია: {keys}",
     unknownError: "უცნობი",
     noDescription: "აღწერა არ არის",
     unhandled: "დაუმუშავებელი შეცდომა: {msg}",

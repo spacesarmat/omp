@@ -709,6 +709,7 @@ export const kk: EnDict<typeof ru> = {
     issueDescribe: "(Сіз не істегеніңізді және ненің дұрыс болмағанын сипаттап беріңіз)",
     issueLastErrors: "Соңғы қателер:",
     windowError: "Қате: {msg}",
+    storageFailed: "Қосымша жады жазуды қабылдамады: {keys}",
     unknownError: "беймәлім",
     noDescription: "Сипаттама жоқ",
     unhandled: "Өңделмеген қате: {msg}",

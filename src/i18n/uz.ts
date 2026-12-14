@@ -709,6 +709,7 @@ export const uz: EnDict<typeof ru> = {
     issueDescribe: "(Iltimos, nima qilganingizni va nima noto'g'ri ketganini tasvirlang)",
     issueLastErrors: "Yaqinda bo'lgan xatolar:",
     windowError: "Xato: {msg}",
+    storageFailed: "Ilova xotirasi yozuvni qabul qilmadi: {keys}",
     unknownError: "noma'lum",
     noDescription: "ta'rif yoʻq",
     unhandled: "Qabul qilinmagan xato: {msg}",

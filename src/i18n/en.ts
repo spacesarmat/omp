@@ -674,6 +674,7 @@ export const en: EnDict<typeof ru> = {
     issueDescribe: '(describe what you were doing and what went wrong)',
     issueLastErrors: 'Last errors:',
     windowError: 'Error: {msg}',
+    storageFailed: "App storage refused the write: {keys}",
     unknownError: 'unknown',
     noDescription: 'no description',
     unhandled: 'Unhandled error: {msg}',

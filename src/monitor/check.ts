@@ -162,10 +162,11 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       const candidates = fresh;
       if (sub.better) fresh = bestOnly(sub.id, fresh, matched.filter((r) => !isNew(r)));
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
-      addFindings(base.findings);
-      // the store keeps the stamp of the run that wrote it: a finding whose key and time are not there did not
-      // land (a full storage, the FOUND_MAX cap). It stays unseen so the next check finds it again
-      const kept = findingsOf(sub.id);
+      const wrote = addFindings(base.findings);
+      // addFindings says whether storage took the write; when it did not, nothing of this run is visible. When it
+      // did, the stamp of the run still catches the case where the FOUND_MAX cap pushed a finding out. A finding
+      // that is not in the store stays unseen, so the next check finds it again
+      const kept = wrote ? findingsOf(sub.id) : [];
       base.lost = base.findings.filter((f) => !kept.some((x) => x.key === f.key && x.at === f.at));
       base.lost.forEach((f) => {
         lostEntry[seenEntry(f.result)] = true;

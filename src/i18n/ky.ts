@@ -709,6 +709,7 @@ export const ky: EnDict<typeof ru> = {
     issueDescribe: "(Сиз эмне кылганыңызды жана эмнеси туура эмес болуп кеткенин сүрөттөп бериңиз)",
     issueLastErrors: "Жакында болгон каталар:",
     windowError: "Каттоо: {msg}",
+    storageFailed: "Тиркеме эсине жазуу жазылган жок: {keys}",
     unknownError: "белгисиз",
     noDescription: "эч кандай сүрөттөмө жок",
     unhandled: "Каралбаган ката: {msg}",
