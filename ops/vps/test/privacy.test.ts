@@ -55,17 +55,19 @@ describe('privacy policy pages', () => {
     }
   });
 
-  it('states the seven policy topics and a support block that reuses footer contacts', () => {
+  it('states the eleven policy topics and a support block that reuses footer contacts', () => {
     expect([...ru.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
       '1. Ваши медиа и история остаются в вашей сети',
       '2. Диагностика выключена, пока её не включат',
       '3. Метаданные (TMDB)',
       '4. Аккаунт не требуется',
       '5. Реклама в приложении для телефона',
-      '6. Что мы не собираем',
-      '7. Дети',
-      '8. Изменения',
-      '9. Поддержка',
+      '6. Категории данных, цели и сроки обработки',
+      '7. Как удалить свои данные',
+      '8. Что мы не собираем',
+      '9. Дети',
+      '10. Изменения',
+      '11. Поддержка',
     ]);
     expect([...en.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
       '1. Your media and history stay on your network',
@@ -73,10 +75,12 @@ describe('privacy policy pages', () => {
       '3. Metadata (TMDB)',
       '4. No account required',
       '5. Advertising in the phone app',
-      '6. Data we do not collect',
-      '7. Children',
-      '8. Changes',
-      '9. Support',
+      '6. Data categories, purposes and retention',
+      '7. How to delete your data',
+      '8. Data we do not collect',
+      '9. Children',
+      '10. Changes',
+      '11. Support',
     ]);
     for (const page of [ru, en]) {
       const support = [...page.querySelectorAll('#support a')].map((a) => a.getAttribute('href'));
@@ -91,6 +95,41 @@ describe('privacy policy pages', () => {
         const href = m[1];
         expect(href === `mailto:${SUPPORT_EMAIL}` || /^(\/|https:\/\/|#)/.test(href), href).toBe(true);
       }
+    }
+  });
+
+  it('discloses categories, purposes and retention terms in a table, not in general words', () => {
+    for (const page of [ru, en]) {
+      const table = page.querySelector('table.legal-table');
+      expect(table).not.toBeNull();
+      const heads = [...(table as Element).querySelectorAll('thead th')].map((th) => (th.textContent || '').trim());
+      expect(heads).toHaveLength(4);
+      const rows = [...(table as Element).querySelectorAll('tbody tr')];
+      expect(rows.length).toBeGreaterThanOrEqual(6);
+      // a row with an empty cell does not disclose anything: the store asks for a purpose and a term per category
+      for (const tr of rows) {
+        const cells = [...tr.querySelectorAll('td')];
+        expect(cells).toHaveLength(4);
+        for (const td of cells) expect((td.textContent || '').trim().length).toBeGreaterThan(0);
+      }
+      // terms must be actual periods (a number of days), not "as long as needed" everywhere
+      const dated = rows.filter((tr) => /\d+\s*(?:день|дней|суток|day|days)/i.test(tr.textContent || '')).length;
+      expect(dated).toBeGreaterThanOrEqual(Math.ceil(rows.length / 2));
+    }
+  });
+
+  it('names a way to delete the data from the deletion section itself', () => {
+    for (const page of [ru, en]) {
+      const heading = [...page.querySelectorAll('h2')].filter((h) => /удалить|delete/i.test(h.textContent || ''))[0];
+      expect(heading).toBeDefined();
+      const hrefs: string[] = [];
+      let node = heading?.nextElementSibling;
+      while (node && node.tagName !== 'H2') {
+        for (const a of [...node.querySelectorAll('a')]) hrefs.push(a.getAttribute('href') || '');
+        node = node.nextElementSibling;
+      }
+      expect(hrefs.some((h) => h.includes('mailto:'))).toBe(true);
+      expect(hrefs.some((h) => h.includes('t.me/OMPBILLINGBOT'))).toBe(true);
     }
   });
 
