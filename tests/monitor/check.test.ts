@@ -147,6 +147,37 @@ describe('checkSubscription', () => {
     expect(later.findings.map((f) => f.result.Title)).toEqual(['Дюна 2160p']);
   });
 
+  it('a lost upgrade stays eligible when a sibling of the same quality was kept', async () => {
+    const sub = newSub({ quality: '', better: true });
+    const calls: Call[] = [];
+    const pages: { [q: string]: SourceResult[] } = { Дюна: [res('Дюна 1080p', { hash: 'a'.repeat(40) })] };
+    await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 5000 });
+    const before = bestRank(sub.id);
+    // two different 2160p releases appear at once: «Только лучшее качество» reports one of them
+    pages['Дюна'] = pages['Дюна'].concat([
+      res('Дюна 2160p WEB-DL', { hash: 'b'.repeat(40) }),
+      res('Дюна 2160p BluRay', { hash: 'c'.repeat(40) }),
+    ]);
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === FOUND_KEY) throw new Error('quota exceeded');
+      return real.call(this, k, v);
+    };
+    let refused: Awaited<ReturnType<typeof checkSubscription>>;
+    try {
+      refused = await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 6000 });
+    } finally {
+      Storage.prototype.setItem = real;
+    }
+    expect(refused.findings).toHaveLength(1);
+    expect(refused.lost).toHaveLength(1);
+    // the kept sibling is seen, but it must not raise the floor over the release that was lost
+    expect(bestRank(sub.id)).toBe(before);
+    const later = await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 7000 });
+    expect(later.findings.map((f) => f.result.Title)).toEqual(refused.findings.map((f) => f.result.Title));
+    expect(later.lost).toEqual([]);
+  });
+
   it('a release seen with its hash is not new when another site lists it without the hash', async () => {
     const sub = newSub({ quality: '' });
     const calls: Call[] = [];

@@ -177,7 +177,10 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.
     // A release that did not reach the store does not raise the bar: bestOnly would hide it for good
     if (sub.better) {
-      rememberBestRank(sub.id, topRank(matched.filter((r) => !lostEntry[seenEntry(r)])));
+      // While a finding did not reach the store, the quality floor keeps its old value: the retry the message
+      // promised has to stay eligible. A sibling of the same rank that was stored (and is now seen) would
+      // otherwise raise the floor and hide the lost release for good.
+      if (!base.lost || !base.lost.length) rememberBestRank(sub.id, topRank(matched));
       const best = bestListed(matched);
       if (best) rememberBestRelease(sub.id, best);
       else forgetBestRelease(sub.id);
