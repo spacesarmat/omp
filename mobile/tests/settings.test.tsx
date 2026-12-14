@@ -3,7 +3,7 @@ import { applyLanguageSetting, tp } from '../../src/i18n';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { Settings, setAccountFetcher, setUpdateChecker, runBackgroundPhoneUpdate, settingsHit } from '../src/screens/Settings';
-import { saveBillingSession, saveSeenAccount, seenAccount } from '../../src/billing/session';
+import { saveBillingSession, saveSeenAccount, seenAccount, type BillingAccount } from '../../src/billing/session';
 import { dropDeviceTokens } from '../../src/billing/tokens';
 import { Advanced, storageBarPct } from '../src/screens/Advanced';
 import { VideoPlayer } from '../src/screens/VideoPlayer';
@@ -654,6 +654,89 @@ describe('Settings: the OMP account row', () => {
   };
   const paid = Date.UTC(2026, 11, 15, 12);
 
+  it('shows five distinct account states in one style', async () => {
+    const stateOf = (el: HTMLElement) => row(el).getAttribute('data-account-state');
+    const toneOf = (el: HTMLElement) => (row(el).querySelector('span') || { className: '' }).className;
+    // 1. no session and the server has not answered: claiming «sign in» would be premature
+    let answer: (v: BillingAccount | null) => void = () => {};
+    setAccountFetcher(() => new Promise((r) => (answer = r)));
+    let el = mount();
+    expect(stateOf(el)).toBe('checking');
+    // the width cap of `.m-set-pick > .m-muted` (46% + ellipsis) is for secondary values; the state here is the
+    // main text of the row, so it carries m-account, which releases the cap
+    expect(toneOf(el)).toContain('m-account');
+    expect(toneOf(el)).toContain('m-muted');
+    expect(row(el).textContent).toBe('Проверяю вход…');
+    await act(async () => { answer(null); });
+
+    // 2. paid subscription with days left: green, with the dot
+    setAccountFetcher(async () => null);
+    saveBillingSession({ token: 'old', paidUntil: Date.now() + 5 * 86400000 });
+    el = mount();
+    await flush();
+    expect(stateOf(el)).toBe('active');
+    expect(toneOf(el)).toContain('m-ok');
+    expect(row(el).querySelector('[data-account-dot]')).toBeTruthy();
+
+    // 3. the period passed: it used to say just «Вход выполнен», which hides the news
+    saveBillingSession({ token: 'old', paidUntil: Date.now() - 86400000 });
+    el = mount();
+    await flush();
+    expect(stateOf(el)).toBe('expired');
+    expect(toneOf(el)).toContain('m-error');
+    expect(row(el).textContent).toBe('Подписка закончилась');
+    expect(row(el).querySelector('[data-account-dot]')).toBeNull();
+
+    // 4. linked, no paid period at all
+    saveBillingSession({ token: '', access: 'a1.x', accessExp: Date.now() + 3600e3, paidUntil: 0, id: 'r1' });
+    el = mount();
+    await flush();
+    expect(stateOf(el)).toBe('signedin');
+    expect(toneOf(el)).toContain('m-muted');
+    expect(row(el).textContent).toBe('Вход выполнен');
+
+    // 5. signed out
+    saveBillingSession(null);
+    el = mount();
+    await flush();
+    expect(stateOf(el)).toBe('out');
+    expect(toneOf(el)).toContain('m-muted');
+    expect(row(el).textContent).toBe('Войти');
+  });
+
+  // the row can show «Подписка закончилась»; if that word is missing from the search text, searching for the
+  // very word on the screen hides the row
+  it('finds the account row by the state it shows', async () => {
+    saveBillingSession({ token: 'old', paidUntil: Date.now() - 86400000 });
+    let el = mount();
+    await flush();
+    expect(row(el).textContent).toBe('Подписка закончилась');
+    const type = async (text: string) => {
+      await act(async () => {
+        const i = el.querySelector('[data-settings-search]') as HTMLInputElement;
+        i.value = text;
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await type('закончилась');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+    // the row prints a different plural form per number, and the search matches substrings, not stems
+    saveBillingSession({ token: 'old', paidUntil: Date.now() + 2 * 86400000 });
+    el = mount();
+    await flush();
+    expect(row(el).textContent).toBe(tp('sources.billing.daysLeft', 2));
+    await type('осталось');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+    saveBillingSession({ token: 'old', paidUntil: Date.now() + 5 * 86400000 });
+    el = mount();
+    await flush();
+    expect(row(el).textContent).toBe(tp('sources.billing.daysLeft', 5));
+    await type('осталось');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+    await type('остался');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+  });
+
   it('a phone with the token pair (empty legacy token) shows the subscription, never «Войти»', async () => {
     const fetcher = vi.fn(async () => null);
     setAccountFetcher(fetcher);
@@ -682,7 +765,8 @@ describe('Settings: the OMP account row', () => {
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(row(el).textContent).toBe('Подписка до ' + day(until));
+    // past the period the row has to say so: «Подписка до 13.11.2026» read as if nothing had ended
+    expect(row(el).textContent).toBe('Подписка закончилась');
   });
 
   it('a legacy token still shows the subscription', () => {
