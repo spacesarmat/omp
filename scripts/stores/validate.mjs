@@ -1,17 +1,24 @@
-// Check committed store files against the fixture for the winget version on disk.
+// Check committed store files against the fixture for the release version on disk.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { matchingFixtures, renderRelease } from './lib.mjs';
+import { matchingFixtures, pickValidationVersion, renderRelease } from './lib.mjs';
 
 const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
 
 const wingetRoot = 'packaging/winget/manifests/s/Spacesarmat/OMP';
-const versions = readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory());
+let versions = [];
+try {
+  versions = readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory());
+} catch {
+  versions = [];
+}
 const fixtures = readdirSync(join(root, 'tests/fixtures/stores'))
   .filter((name) => name.endsWith('.json'))
   .map((name) => JSON.parse(read(`tests/fixtures/stores/${name}`)));
-const matches = versions.length === 1 ? matchingFixtures(fixtures, versions[0]) : [];
+// the version may come from a Windows-free release, so it is picked from the fixtures too
+const wanted = pickValidationVersion({ wingetDirs: versions, fixtures });
+const matches = wanted ? matchingFixtures(fixtures, wanted) : [];
 const files = matches.length === 1
   ? renderRelease({
     release: matches[0],
@@ -20,8 +27,8 @@ const files = matches.length === 1
   })
   : {};
 const bad = [];
-if (versions.length !== 1) bad.push(`expected one winget version, found ${versions.join(', ') || 'none'}`);
-if (matches.length !== 1) bad.push(`expected one fixture for ${versions[0] || 'the winget version'}, found ${matches.length}`);
+if (!wanted) bad.push('no release version to validate (no winget directory and no stable fixture)');
+if (wanted && matches.length !== 1) bad.push(`expected one fixture for ${wanted}, found ${matches.length}`);
 for (const [path, body] of Object.entries(files)) {
   let onDisk = '';
   try {

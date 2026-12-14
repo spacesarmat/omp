@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { planRelease, parseReleaseTag, releaseFixture } from './lib.mjs';
+import { planRelease, parseReleaseTag, pruneVersionDirs, releaseFixture } from './lib.mjs';
 
 function out(key, value) {
   const file = process.env.GITHUB_OUTPUT;
@@ -93,8 +93,10 @@ if (existsSync(fixtureDir)) {
 }
 const wingetRoot = 'packaging/winget/manifests/s/Spacesarmat/OMP';
 if (existsSync(wingetRoot)) {
-  for (const name of readdirSync(wingetRoot)) {
-    if (name !== plan.version) rmSync(join(wingetRoot, name), { recursive: true, force: true });
+  // a release without a Windows installer keeps the current WinGet manifests: pruning them would delete the
+  // last working Windows manifests and leave the store PR broken
+  for (const name of pruneVersionDirs(plan, readdirSync(wingetRoot), plan.version, 'windows')) {
+    rmSync(join(wingetRoot, name), { recursive: true, force: true });
   }
 }
 

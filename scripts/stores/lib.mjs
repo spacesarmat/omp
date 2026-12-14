@@ -501,3 +501,32 @@ export function planRelease(release, extras = {}) {
 export function renderRelease({ release, changelog, changelogEn }) {
   return planRelease(release, { changelog, changelogEn }).files;
 }
+
+/**
+ * Version directories a channel may drop. A channel this release could not publish (no Windows installer, no
+ * DMG, no deb) keeps its previous manifests: otherwise a partial release deletes the last working manifests.
+ */
+export function pruneVersionDirs(plan, dirs, version, channel) {
+  if (!plan || !plan.platforms || !plan.platforms[channel]) return [];
+  return (dirs || []).filter((name) => name !== version);
+}
+
+/**
+ * Which release the committed manifests are validated against, chosen without requiring a Windows directory:
+ * a single winget version still wins (the historical case), otherwise the newest stable fixture.
+ */
+export function pickValidationVersion({ wingetDirs = [], fixtures = [] } = {}) {
+  const single = wingetDirs.length === 1 ? wingetDirs[0] : '';
+  if (single) return single;
+  const key = (v) => String(v || '').split('.').map((n) => Number(n) || 0);
+  const stable = fixtures.filter((f) => parseReleaseTag(f.tag || '').stable);
+  if (!stable.length) return '';
+  return stable.sort((a, b) => {
+    const x = key(a.version);
+    const y = key(b.version);
+    for (let i = 0; i < 3; i++) {
+      if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+    }
+    return 0;
+  })[0].version;
+}

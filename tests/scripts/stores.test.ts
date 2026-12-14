@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 // @ts-ignore plain .mjs script
-import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
+import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pruneVersionDirs, releaseFixture, renderRelease, pickValidationVersion, userBullets } from '../../scripts/stores/lib.mjs';
 
 const releaseYml = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n');
 const desktopYml = readFileSync('.github/workflows/desktop.yml', 'utf8').replace(/\r\n/g, '\n');
@@ -134,6 +134,30 @@ describe('planRelease', () => {
     expect(yml).toContain('windows: ${{ steps.plan.outputs.windows }}');
     expect(yml).toContain('macos: ${{ steps.plan.outputs.macos }}');
     expect(yml).toContain('linux: ${{ steps.plan.outputs.linux }}');
+  });
+});
+
+describe('partial releases keep the channels they cannot publish', () => {
+  it('prunes old version directories only for a channel that published', () => {
+    const plan = { platforms: { windows: true, macos: false, linux: true } };
+    expect(pruneVersionDirs(plan, ['0.30.4', '0.30.5'], '0.30.5', 'windows')).toEqual(['0.30.4']);
+    expect(pruneVersionDirs(plan, ['0.30.4', '0.30.5'], '0.30.5', 'macos')).toEqual([]);
+    // no Windows installer means the current WinGet manifests stay: deleting them would break the store PR
+    expect(pruneVersionDirs({ platforms: { windows: false, macos: true, linux: true } }, ['0.30.4'], '0.30.5', 'windows')).toEqual([]);
+    expect(pruneVersionDirs(null, ['0.30.4'], '0.30.5', 'windows')).toEqual([]);
+  });
+
+  it('picks the validated version without needing a winget directory', () => {
+    const fixtures = [
+      { tag: 'v0.30.4', version: '0.30.4' },
+      { tag: 'v0.30.5', version: '0.30.5' },
+      { tag: 'v0.30.6-beta.1', version: '0.30.6-beta.1' },
+    ];
+    expect(pickValidationVersion({ wingetDirs: ['0.30.4'], fixtures })).toBe('0.30.4');
+    expect(pickValidationVersion({ wingetDirs: [], fixtures })).toBe('0.30.5');
+    expect(pickValidationVersion({ wingetDirs: ['0.30.4', '0.30.5'], fixtures })).toBe('0.30.5');
+    expect(pickValidationVersion({ wingetDirs: [], fixtures: [{ tag: 'v0.30.6-beta.2', version: '0.30.6-beta.2' }] })).toBe('');
+    expect(pickValidationVersion({ wingetDirs: [], fixtures: [] })).toBe('');
   });
 });
 
