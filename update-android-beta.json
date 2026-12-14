@@ -1,18 +1,18 @@
 {
-  "version": "0.30.5-beta.8",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.8/OMP-0.30.5-beta.8.apk",
-  "ipkHash": "738691c4f6851ef4ff9a3b15fdfb82dbe056fee73ceca2de77ba6a9ac421cf7e",
-  "ipkSize": 92269833,
+  "version": "0.30.5",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5/OMP-0.30.5.apk",
+  "ipkHash": "64305fd3fea1f7950fe97f3f2aaa1f7dcea4f11039398da64dc1728173a3f030",
+  "ipkSize": 92263817,
   "apks": {
     "arm64": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.8/OMP-0.30.5-beta.8-arm64.apk",
-      "sha256": "387cc3cd691d479509c2cb3a9711fb6e428f6614f41de056598515e042d64b85",
-      "size": 59524496
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5/OMP-0.30.5-arm64.apk",
+      "sha256": "c19de340cfe71b6c951dc3eb6415ebddbadc9b77a6ea4b82a3538387b5aa12e2",
+      "size": 59518480
     },
     "armv7": {
-      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.8/OMP-0.30.5-beta.8-armv7.apk",
-      "sha256": "a8c1f605b6a46f6e650792668b84fb486331f7de389b4ac68b919ce390d5af21",
-      "size": 55662602
+      "url": "https://github.com/spacesarmat/omp/releases/download/v0.30.5/OMP-0.30.5-armv7.apk",
+      "sha256": "dca59c359c438f2323a6f1d3e28528b09a48440fcf02c928603c4f8f4edfbb01",
+      "size": 55656586
     }
   },
   "notes": [
@@ -23,5 +23,5 @@
     "В настройках появилась «Политика конфиденциальности»: ряд всегда виден и открывает страницу на русском (для остальных языков интерфейса - на английском). Сама политика дополнена разделами о категориях данных с целями и сроками обработки и о том, как удалить свои данные - без этого RuStore версию не принял",
     "Переключатель «Синхронизация» в Настройках стал таким, как о нём сказано: раньше он останавливал только обмен сохранёнными списками, а серверная копия прогресса - название фильма или серии и позиция - продолжала уходить при каждом просмотре. Теперь с выключенной синхронизацией она не отправляется и не запрашивается; локальный прогресс и отметки в TorrServer работают как раньше. Отдельный переключатель «Помогать улучшать подбор» остаётся при своём: он отвечает за статистику показов, по которой приложения OMP сравнивают раздачи"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.8"
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5"
 }

@@ -1,12 +1,12 @@
 {
-  "version": "0.30.5-beta.8",
-  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5-beta.8/OMP-0.30.5-beta.8-webOS.ipk",
-  "ipkHash": "56beb110cf51b73b64beae0e44687ac771341244aea5b996cdb8792c0a531271",
-  "ipkSize": 1261842,
+  "version": "0.30.5",
+  "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5/OMP-0.30.5-webOS.ipk",
+  "ipkHash": "6e25892898ea5898d0e705700be34500ea9c727bc4cc09cd04e3eb93ff0db95b",
+  "ipkSize": 1260012,
   "notes": [
     "Исправления и улучшения"
   ],
-  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5-beta.8",
+  "releaseUrl": "https://github.com/spacesarmat/omp/releases/tag/v0.30.5",
   "notesTv": [],
   "notesPhone": [
     "В настройках появилась «Политика конфиденциальности»: ряд всегда виден и открывает страницу на русском (для остальных языков интерфейса - на английском). Сама политика дополнена разделами о категориях данных с целями и сроками обработки и о том, как удалить свои данные - без этого RuStore версию не принял",
