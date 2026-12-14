@@ -243,6 +243,7 @@ export const uk: typeof ru = {
     tellFriends: "Розповісти друзям",
     showOnboarding: "Показати знайомство із застосунком",
     resetHints: "Скинути підказки",
+    privacy: "Політика конфіденційності",
     hintsAgain: "Підказки покажуться знову",
     support: "Підтримати проєкт",
     storageTitle: 'Обкладинки на цьому пристрої',

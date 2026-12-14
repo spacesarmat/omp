@@ -250,6 +250,7 @@ export const en: EnDict<typeof ru> = {
     tellFriends: 'Tell friends',
     showOnboarding: 'Show onboarding',
     resetHints: 'Reset hints',
+    privacy: "Privacy policy",
     hintsAgain: 'Hints will show again',
     support: 'Support the project',
     storageTitle: 'Covers on this device',

@@ -250,6 +250,7 @@ export const ky: EnDict<typeof ru> = {
     tellFriends: "Досторуңа айт",
     showOnboarding: "Тиркеменин киришүүсүн көрсөтүңүз",
     resetHints: "Ачык ишараттар",
+    privacy: "Купуялык саясаты",
     hintsAgain: "Көрсөтмөлөр кайрадан пайда болот",
     support: "Жобону колдоңуз",
     storageTitle: 'Бул түзмөктөгү капкактар',

@@ -243,6 +243,7 @@ export const ro: typeof ru = {
     tellFriends: "Spune-le prietenilor",
     showOnboarding: "Prezintă o introducere în aplicație",
     resetHints: "A ascunde indiciile",
+    privacy: "Politica de confidențialitate",
     hintsAgain: "Sfaturile vor apărea din nou",
     support: "Susțineți proiectul",
     storageTitle: 'Coperți pe acest dispozitiv',
