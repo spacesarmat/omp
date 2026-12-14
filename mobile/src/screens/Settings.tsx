@@ -381,20 +381,42 @@ function AccountRow() {
   const untilMs = view.kind === 'in' ? view.until : 0;
   const left = untilMs > now ? Math.ceil((untilMs - now) / 86400000) : 0;
   const until = untilMs ? billingDay(untilMs) : '';
+  // «in» covers three different truths, and until now two of them read the same: a paid subscription with days
+  // left, an expired one (it said just «Вход выполнен», which is not the news), and a linked account with no
+  // paid period at all
+  const expired = view.kind === 'in' && untilMs > 0 && untilMs <= now;
+  const state =
+    view.kind === 'checking' ? 'checking'
+      : view.kind === 'out' ? 'out'
+        : left > 0 ? 'active'
+          : expired ? 'expired'
+            : 'signedin';
+  const tone = state === 'active' ? 'm-ok' : state === 'expired' ? 'm-error' : 'm-muted';
   const label =
-    view.kind === 'checking'
+    state === 'checking'
       ? t('settings.accountChecking')
-      : view.kind === 'out'
+      : state === 'out'
         ? t('common.signIn')
-        : left > 0
+        : state === 'active'
           ? tp('sources.billing.daysLeft', left)
-          : until
-            ? t('settings.subscribedUntil', { date: until })
-            : t('settings.signedIn');
+          : state === 'expired'
+            ? t('sources.billing.expired')
+            : until
+              ? t('settings.subscribedUntil', { date: until })
+              : t('settings.signedIn');
   return (
-    <button type="button" class="m-set-row m-set-pick tm" data-code="P11.1" data-row="account" data-account={view.kind} aria-busy={view.kind === 'checking' ? 'true' : undefined} onClick={() => navigate({ name: 'account' })}>
-      <span class={view.kind === 'checking' ? 'm-muted' : undefined}>
-        {left > 0 ? <span class="m-bill-dot" data-account-dot /> : null}
+    <button
+      type="button"
+      class="m-set-row m-set-pick tm"
+      data-code="P11.1"
+      data-row="account"
+      data-account={view.kind}
+      data-account-state={state}
+      aria-busy={view.kind === 'checking' ? 'true' : undefined}
+      onClick={() => navigate({ name: 'account' })}
+    >
+      <span class={tone}>
+        {state === 'active' ? <span class="m-bill-dot" data-account-dot /> : null}
         {label}
       </span>
       <Icon d={CHEVRON} size={20} />
