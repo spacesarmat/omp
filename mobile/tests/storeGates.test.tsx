@@ -45,6 +45,7 @@ import type { CatalogCard, CatalogTitle, SeasonDetails } from '../../src/catalog
 import type { CatalogClient } from '../../src/catalog/client';
 import type { Torrent } from '../../src/api/types';
 import { monitorNative } from '../src/monitor/native';
+import { setTvSearch, tvSearchOn } from '../src/tv/phoneRpc';
 import { applySchedule } from '../src/monitor/ui';
 import { checkLocalServerUpdate, localUpdatePrompt, setLocalServerDeps } from '../src/server/localServer';
 import { checkComponentUpdates, componentPrompt } from '../../src/store/componentUpdates';
@@ -288,15 +289,19 @@ describe('store build gates', () => {
   });
 
   it('labels the TV link without promising a search this build cannot do', async () => {
-    const { setTvSearch } = await import('../src/tv/phoneRpc');
+    // the same module instance Settings reads: setTvSearch from a dynamic import after vi.resetModules() would
+    // flip a copy and leave the row in its off branch
     await setTvSearch(true);
+    expect(tvSearchOn.value).toBe(true);
     mount(<Settings />);
     await flush();
     const row = el.querySelector('[data-row="tv-search-service"]') as HTMLElement;
     expect(row).not.toBeNull();
     const text = row.textContent || '';
     expect(text).toContain('Связь с телевизором');
-    expect(text).toContain('выключен');
+    // the exact hint, not merely the word: the off branch used to pass a check on a substring
+    expect(text).toContain('Телевизор получает через этот телефон подписку, поиск раздач в этой сборке выключен');
+    expect(text).not.toContain('Выключено');
     expect(text).not.toContain('ищет');
   });
 
