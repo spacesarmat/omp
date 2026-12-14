@@ -106,4 +106,23 @@ describe('a subscription check reports its new finds', () => {
     await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [old, fresh] }), now: 1003 });
     expect(posts.length).toBe(1);
   });
+
+  it('a batch the store could not keep whole still reports what is stored', async () => {
+    setSubsReportSender((_c, body) => {
+      posts.push(body);
+      return Promise.resolve({ status: 200 });
+    });
+    const s = sub({ notifyTelegram: true });
+    // FOUND_MAX is 100: a run reporting more leaves the last of them out of the store
+    const many = Array.from({ length: 102 }, (_, i) => res('Дюна ' + i, { hash: String(i).padStart(2, '0').repeat(20) }));
+    await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: [many[0]] }), now: 1001 });
+    const out = await checkSubscription(ctx, s, { search: fakeSearch({ Дюна: many }), now: 1002 });
+    expect(out.findings).toHaveLength(101);
+    expect(out.lost!.map((f) => f.result.Title)).toEqual(['Дюна 101']);
+    // the stored part is announced: skipping the whole batch would hide those releases forever, they are seen already
+    expect(posts.length).toBe(1);
+    const titles = JSON.parse(posts[0].payload).items.map((r: { title: string }) => r.title);
+    expect(titles).toContain('Дюна 1');
+    expect(titles).not.toContain('Дюна 101');
+  });
 });

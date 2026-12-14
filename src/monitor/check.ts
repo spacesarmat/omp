@@ -151,6 +151,7 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
     // deleted or edited while the search ran: its findings and seen results would be orphans (or stale)
     if (!sameSearch(sub, getSubscription(sub.id))) return base;
     const matched = filterForSubscription(sub, out.results);
+    const lostEntry: { [e: string]: true } = {};
     if (seen !== null) {
       const known = seenSources(sub.id);
       const index = seenIndex(seen);
@@ -161,21 +162,22 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
       addFindings(base.findings);
       // the store keeps the stamp of the run that wrote it: a finding whose key and time are not there did not
-      // land (a full storage, the list cap). It stays unseen so the next check finds it again, and it is not
-      // announced over Telegram - billing would claim a release nobody can see
+      // land (a full storage, the FOUND_MAX cap). It stays unseen so the next check finds it again
       const kept = findingsOf(sub.id);
       base.lost = base.findings.filter((f) => !kept.some((x) => x.key === f.key && x.at === f.at));
-      // billing announces them in Telegram when the person turned the switch on for this subscription
-      if (sub.notifyTelegram === true && !base.lost.length) void reportFindings(ctx, sub, base.findings);
+      base.lost.forEach((f) => {
+        lostEntry[seenEntry(f.result)] = true;
+      });
+      const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
+      // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
+      // because the rest are already seen and would never be offered again
+      if (sub.notifyTelegram === true && saved.length) void reportFindings(ctx, sub, saved);
     }
-    const lostEntry: { [e: string]: true } = {};
-    (base.lost || []).forEach((f) => {
-      lostEntry[seenEntry(f.result)] = true;
-    });
     rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
-    // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently
+    // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.
+    // A release that did not reach the store does not raise the bar: bestOnly would hide it for good
     if (sub.better) {
-      rememberBestRank(sub.id, topRank(matched));
+      rememberBestRank(sub.id, topRank(matched.filter((r) => !lostEntry[seenEntry(r)])));
       const best = bestListed(matched);
       if (best) rememberBestRelease(sub.id, best);
       else forgetBestRelease(sub.id);
