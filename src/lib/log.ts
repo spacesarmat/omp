@@ -527,8 +527,21 @@ export function installErrorHooks(): void {
     log('error', 'app', t('log.unhandled', { msg }));
   });
   window.addEventListener('pagehide', flushLog);
-  // a refused write used to be invisible: the app kept working from memory and the data was gone after a restart,
-  // with nothing in the log to explain it. One warn line per key (log() writes itself, so it must not re-enter)
+  installStorageWarnings();
+}
+
+let reporting = false;
+let warningsInstalled = false;
+
+/**
+ * A refused write used to be invisible: the app kept working from memory and the data was gone after a restart,
+ * with nothing in the log to explain it. One warn line names the keys. The log itself writes through saveJson,
+ * so a re-entrancy flag keeps that from looping. Called by the app hooks and by the background page (its own JS
+ * context, where a failure during a scheduled check would otherwise never be seen).
+ */
+export function installStorageWarnings(): void {
+  if (warningsInstalled) return;
+  warningsInstalled = true;
   onStorageFailure((keys) => {
     if (reporting) return;
     reporting = true;
@@ -539,8 +552,6 @@ export function installErrorHooks(): void {
     }
   });
 }
-
-let reporting = false;
 
 /** First log line of a run. */
 export function logStart(platform: string): void {

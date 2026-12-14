@@ -8,6 +8,7 @@ import { rememberAdded } from '../../../src/store/library';
 import { configuredCleartextUrls } from '../../../src/cleartextSync';
 import { cleartextHosts } from '../cleartextHosts';
 import { windowHost } from './host';
+import { flushLog, installStorageWarnings } from '../../../src/lib/log';
 import { runMonitor } from './page';
 import { createTlsTransport } from '../../../src/api/torrServerTls';
 import { setTorrServerTransport } from '../../../src/api/torrserver';
@@ -15,6 +16,9 @@ import { setTorrServerTransport } from '../../../src/api/torrserver';
 const host = windowHost();
 if (host) {
   registerBuiltinSources();
+  // this page is its own JS context: without the hook a storage that refused a write during a scheduled check
+  // would lose it silently, and the app cannot replay another context's memory
+  installStorageWarnings();
   // https TorrServer: only certificates already accepted in the app (no question in the background)
   const tsHttp = host.tsHttp;
   if (tsHttp) {
@@ -29,5 +33,5 @@ if (host) {
     client: () => client.value,
     // the poster lookup of «Добавить» in the app
     afterAdd: (_c, t, title) => (client.value ? rememberAdded(client.value, t, title) : Promise.resolve('')),
-  }));
+  })).then(flushLog, flushLog);
 }
