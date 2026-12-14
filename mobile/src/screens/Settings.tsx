@@ -645,7 +645,13 @@ export function Settings() {
   const tvLine = tv ? shortDeviceName(tv.name) + ' · ' + tvPlatform : t('settings.notChosen');
   const rowOn = (text: string) => settingsHit(query, text);
   const rows = {
-    account: rowOn([t('settings.account'), t('common.signIn'), t('settings.signedIn'), t('settings.accountChecking'), t('settings.subscribedUntil', { date: '' }), t('sources.billing.expired'), tp('sources.billing.daysLeft', 1)].join(' ')),
+    // the row shows one of the plural forms of «days left» depending on the number, and the search matches
+    // substrings, not stems: index the forms the row can actually print (1 / 2 / 5 cover Russian's three)
+    account: rowOn([
+      t('settings.account'), t('common.signIn'), t('settings.signedIn'), t('settings.accountChecking'),
+      t('settings.subscribedUntil', { date: '' }), t('sources.billing.expired'),
+      tp('sources.billing.daysLeft', 1), tp('sources.billing.daysLeft', 2), tp('sources.billing.daysLeft', 5),
+    ].join(' ')),
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),

@@ -708,7 +708,7 @@ describe('Settings: the OMP account row', () => {
   // very word on the screen hides the row
   it('finds the account row by the state it shows', async () => {
     saveBillingSession({ token: 'old', paidUntil: Date.now() - 86400000 });
-    const el = mount();
+    let el = mount();
     await flush();
     expect(row(el).textContent).toBe('Подписка закончилась');
     const type = async (text: string) => {
@@ -720,7 +720,19 @@ describe('Settings: the OMP account row', () => {
     };
     await type('закончилась');
     expect(el.querySelector('[data-row="account"]')).not.toBeNull();
-    // the plural form the row actually shows for a live subscription is in the index too
+    // the row prints a different plural form per number, and the search matches substrings, not stems
+    saveBillingSession({ token: 'old', paidUntil: Date.now() + 2 * 86400000 });
+    el = mount();
+    await flush();
+    expect(row(el).textContent).toBe(tp('sources.billing.daysLeft', 2));
+    await type('осталось');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
+    saveBillingSession({ token: 'old', paidUntil: Date.now() + 5 * 86400000 });
+    el = mount();
+    await flush();
+    expect(row(el).textContent).toBe(tp('sources.billing.daysLeft', 5));
+    await type('осталось');
+    expect(el.querySelector('[data-row="account"]')).not.toBeNull();
     await type('остался');
     expect(el.querySelector('[data-row="account"]')).not.toBeNull();
   });
