@@ -8,7 +8,7 @@ import { activeServer, client, serverHost } from '../../../src/store/servers';
 import { activeTv } from '../tv/tvStore';
 import { tvState } from '../tv/tvClient';
 import { tvSearchOn, setTvSearch } from '../tv/phoneRpc';
-import { publicSearchEnabled } from '../../../src/storeMode';
+import { storeHiddenRoute } from '../../../src/storeMode';
 import { tvOmpVersions, tvNeedsUpdate, tvOpensUpdate, openUpdateOnTv, type TvOmp } from '../tv/tvUpdate';
 import { errorMessage } from '../../../src/api/http';
 import { settings, updateSettings } from '../../../src/store/settings';
@@ -656,20 +656,20 @@ export function Settings() {
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),
-    // the store build has no tracker search server for the TV, so there is nothing to switch here
-    tvSearch: publicSearchEnabled() && rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
-    install: rowOn(t('install.assistant.title')),
+    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
+    // a row whose screen this build closes must not be offered (and must not swallow the «nothing found» message)
+    install: !storeHiddenRoute('install') && rowOn(t('install.assistant.title')),
     watchFrom: rowOn([t('settings.watchFrom'), whereLine].join(' ')),
-    phone: rowOn([t('settings.phoneServer'), t('sources.flare.works'), t('settings.localNotDownloaded'), t('settings.localStopped')].join(' ')),
+    phone: !storeHiddenRoute('localServer') && rowOn([t('settings.phoneServer'), t('sources.flare.works'), t('settings.localNotDownloaded'), t('settings.localStopped')].join(' ')),
     player: rowOn([t('player.videoPlayer'), t('player.askShort'), t('player.embeddedPlayerPhone'), t('player.p2160AppPhone'), t('player.builtinPlayerPhone')].join(' ')),
     language: rowOn([t('settings.language.title'), languageName('system'), languageName('ru'), languageName('en')].join(' ')),
     history: rowOn([t('settings.sharedHistory'), t('settings.sharedHistoryOn'), t('settings.sharedHistoryOff')].join(' ')),
     prebuffer: rowOn([t('settings.prebufferMetered'), t('settings.prebufferMeteredHint')].join(' ')),
     audiobooks: rowOn(t('audiobooks.title')),
-    sources: rowOn(t('settings.whereSearch')),
+    sources: !storeHiddenRoute('sources') && rowOn(t('settings.whereSearch')),
     seeds: rowOn([t('settings.liveSeeds'), t('settings.liveSeedsHint')].join(' ')),
     rank: rowOn([t('settings.helpRank'), t('settings.helpRankHint')].join(' ')),
-    monitor: rowOn([t('settings.followNew'), t('sources.state.off')].join(' ')),
+    monitor: !storeHiddenRoute('monitor') && rowOn([t('settings.followNew'), t('sources.state.off')].join(' ')),
     testMode: rowOn([t('settings.testModeTitle'), t('settings.testModeHint')].join(' ')),
     testSize: rowOn(t('settings.testLabelSize')),
     version: rowOn([t('settings.version'), APP_VERSION, t('whatsNew.title'), betaBadge()].join(' ')),

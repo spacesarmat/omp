@@ -501,6 +501,9 @@ export function Add({
 
   // asked: the sites whose visible Cloudflare check this search (and its retries) has already opened
   const runSearch = (q: string, asked: CheckedHosts, kind: KindFilter = getKindFilter(), hint?: RecallHint | null) => {
+    // the store build searches the user's own server only: no tracker query leaves the phone, whatever asked for
+    // it (the «Найти раздачи» of a missing season arrives with run:true, recent chips and the kind filter too)
+    if (STORE_BUILD) return;
     if (memo.handle) memo.handle.cancel();
     if (memo.seedWatch) memo.seedWatch.cancel();
     memo.seedWatch = null;
@@ -791,6 +794,65 @@ export function Add({
       );
     });
 
+  // Adding one's own link or file is not a tracker search: the store build needs these controls, but they used to
+  // live inside the «Источники» block. Extracted so both branches render the same markup in the same order.
+  const intake = (
+    <>
+      {/* the magnet: a secondary button under the chips; the field opens in place (a shared link opens it at once) */}
+      {magnetOpen ? (
+        <div class="m-add-magnet" data-magnet-block>
+          <div class="m-add-row" data-magnet-row>
+            <TextField
+              class="m-input m-lib-search"
+              aria-label={t('add.magnetLabel')}
+              placeholder={t('add.magnetLabel')}
+              value={value}
+              onInput={(e) => changeValue((e.target as HTMLInputElement).value)}
+            />
+            <button type="button" class="m-btn m-btn-primary m-btn-sm" disabled={busy} onClick={onAdd}>
+              {t('common.add')}
+            </button>
+          </div>
+          {/* the category matters only for a link about to be added: the chips come once one is entered */}
+          {linkEntered && (
+            <div class="m-chips" role="group" aria-label={t('add.category')} data-magnet-category style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+              <span class="m-muted m-small">{t('add.category') + ':'}</span>
+              {addCategories().map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  class={'m-chip' + (magnetCategory === c.id ? ' on' : '')}
+                  aria-pressed={magnetCategory === c.id}
+                  onClick={() => setPicked(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {error && <div class="m-error">{error}</div>}
+          <div class="m-muted m-small">{t('add.magnetHint')}</div>
+        </div>
+      ) : (
+        <div class="m-chips m-add-actions">
+          <button type="button" class="m-chip m-add-action tm" data-code="P07.2" data-magnet-open onClick={() => setMagnetOpen(true)}>
+            <Icon d={ICONS.magnet} size={16} />
+            {t('add.magnetBtn')}
+          </button>
+          <button type="button" class="m-chip m-add-action" data-torrent-open disabled={fileBusy} onClick={() => fileRef.current && fileRef.current.click()}>
+            <Icon d={ICONS.torrent} size={16} />
+            {t('add.torrentBtn')}
+          </button>
+          <input ref={fileRef} type="file" accept=".torrent,application/x-bittorrent" hidden aria-label={t('add.openTorrent')} onChange={(e) => {
+            const f = (e.target as HTMLInputElement).files && (e.target as HTMLInputElement).files![0];
+            if (f) void onTorrentFile(f);
+          }} />
+        </div>
+      )}
+      {fileError && <div class="m-error" data-file-error>{fileError}</div>}
+    </>
+  );
+
   return (
     <div class="m-screen" data-route="add">
       <ScreenHeader title={t('nav.search')}>
@@ -881,58 +943,7 @@ export function Add({
           {sortLabel + ' ▾'}
         </button>
       </div>
-      {/* the magnet: a secondary button under the chips; the field opens in place (a shared link opens it at once) */}
-      {magnetOpen ? (
-        <div class="m-add-magnet" data-magnet-block>
-          <div class="m-add-row" data-magnet-row>
-            <TextField
-              class="m-input m-lib-search"
-              aria-label={t('add.magnetLabel')}
-              placeholder={t('add.magnetLabel')}
-              value={value}
-              onInput={(e) => changeValue((e.target as HTMLInputElement).value)}
-            />
-            <button type="button" class="m-btn m-btn-primary m-btn-sm" disabled={busy} onClick={onAdd}>
-              {t('common.add')}
-            </button>
-          </div>
-          {/* the category matters only for a link about to be added: the chips come once one is entered */}
-          {linkEntered && (
-            <div class="m-chips" role="group" aria-label={t('add.category')} data-magnet-category style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-              <span class="m-muted m-small">{t('add.category') + ':'}</span>
-              {addCategories().map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  class={'m-chip' + (magnetCategory === c.id ? ' on' : '')}
-                  aria-pressed={magnetCategory === c.id}
-                  onClick={() => setPicked(c.id)}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {error && <div class="m-error">{error}</div>}
-          <div class="m-muted m-small">{t('add.magnetHint')}</div>
-        </div>
-      ) : (
-        <div class="m-chips m-add-actions">
-          <button type="button" class="m-chip m-add-action tm" data-code="P07.2" data-magnet-open onClick={() => setMagnetOpen(true)}>
-            <Icon d={ICONS.magnet} size={16} />
-            {t('add.magnetBtn')}
-          </button>
-          <button type="button" class="m-chip m-add-action" data-torrent-open disabled={fileBusy} onClick={() => fileRef.current && fileRef.current.click()}>
-            <Icon d={ICONS.torrent} size={16} />
-            {t('add.torrentBtn')}
-          </button>
-          <input ref={fileRef} type="file" accept=".torrent,application/x-bittorrent" hidden aria-label={t('add.openTorrent')} onChange={(e) => {
-            const f = (e.target as HTMLInputElement).files && (e.target as HTMLInputElement).files![0];
-            if (f) void onTorrentFile(f);
-          }} />
-        </div>
-      )}
-      {fileError && <div class="m-error" data-file-error>{fileError}</div>}
+      {intake}
       {clipHint && !magnetOpen && (
         <button type="button" class="m-btn m-btn-secondary" data-clip-magnet onClick={() => { setValue(clipHint); setMagnetOpen(true); }}>
           {t('add.clipMagnet')}
@@ -1039,6 +1050,8 @@ export function Add({
       )}
       </>
       )}
+      {/* the store build never opens the «Источники» block, so its own-file controls come here */}
+      {STORE_BUILD && intake}
       {sheet === 'sources' && (
         <Sheet label={t('add.sourcesSheet')} testId="PD33" onClose={() => setSheet(null)}>
           <div class="m-sheet-title">{t('add.sourcesSheet')}</div>

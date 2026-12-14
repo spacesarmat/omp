@@ -103,18 +103,27 @@ describe('CI workflow', () => {
   });
 
   it('packs the store web bundle into the RuStore APK, not the sideload one', () => {
-    const release = readFileSync('.github/workflows/release.yml', 'utf8');
-    const sync = release.indexOf('npm run android:sync-store');
-    const rustore = release.indexOf('assembleRustoreRelease');
-    const sideload = release.indexOf('assembleSideloadRelease');
-    expect(sync).toBeGreaterThan(-1);
-    // the sideload APK is assembled from the regular dist first, only then are the assets replaced for the store one
+    const release = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n');
+    // only the commands of the build step count: the step also carries a comment that names the same script,
+    // and a text search over the whole file stays green when the command itself is deleted
+    const step = release.slice(release.indexOf('npm run android:sync\n'), release.indexOf('- uses:', release.indexOf('npm run android:sync\n')));
+    const code = step.split('\n').map((l) => l.trim()).filter((l) => l.length > 0 && !l.startsWith('#'));
+    const sync = code.indexOf('npm run android:sync-store');
+    const sideload = code.findIndex((l) => l.includes('assembleSideloadRelease'));
+    const rustore = code.findIndex((l) => l.includes('assembleRustoreRelease'));
+    expect(sync, 'the step must run the store sync as a command').toBeGreaterThan(-1);
     expect(sideload).toBeLessThan(sync);
     expect(sync).toBeLessThan(rustore);
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: { [k: string]: string } };
     expect(pkg.scripts['android:sync-store']).toContain('build:mobile-store');
     expect(pkg.scripts['android:sync-store']).toContain('cap-store-sync.mjs');
     expect(pkg.scripts['android:sync-store']).not.toContain('npm run build:mobile ');
+    // the RuStore APK keeps its Android TV entry point, so the TV bundle has to be built with the store flag too
+    expect(pkg.scripts['build:mobile-store']).toContain('vite.tv-android.store.config.ts');
+    expect(pkg.scripts['build:mobile-store']).not.toContain('vite.tv-android.config.ts');
+    const tvStore = readFileSync('vite.tv-android.store.config.ts', 'utf8');
+    expect(tvStore).toContain('__STORE_BUILD__: JSON.stringify(true)');
+    expect(tvStore).toContain("outDir: 'dist-mobile-store/tv'");
   });
 });
 

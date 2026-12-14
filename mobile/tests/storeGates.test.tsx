@@ -17,8 +17,33 @@ vi.mock('../../src/storeMode', async (original) => {
   };
 });
 
+// the tracker search of the add screen: a spy proves no query leaves the phone in the store build
+const recall = vi.hoisted(() =>
+  vi.fn(() => ({
+    sourceIds: [] as string[],
+    results: () => [],
+    pending: () => [] as string[],
+    answered: () => [] as string[],
+    failed: () => [] as string[],
+    done: Promise.resolve(),
+    cancel: () => {},
+  })),
+);
+vi.mock('../../src/sources/recallSearch', () => ({ searchRecall: recall }));
+
 import { Add, resetAddSearch, resetSearchScope } from '../src/screens/Add';
+import { Series } from '../src/screens/Series';
+import { Settings } from '../src/screens/Settings';
+import { setCatalogClientForTests } from '../src/catalog/phoneCatalog';
 import { catalogMode, setCatalogMode } from '../src/catalog/phoneCatalog';
+import { resetSeriesMatches } from '../../src/lib/seriesMatch';
+import { groupLibrary, type SeriesGroup } from '../../src/lib/seriesGroups';
+import { navigate, resetTo } from '../src/nav';
+import { reloadProgress, serverViewed } from '../../src/store/progress';
+import { applyLanguageSetting } from '../../src/i18n';
+import type { CatalogCard, CatalogTitle, SeasonDetails } from '../../src/catalog/tmdb';
+import type { CatalogClient } from '../../src/catalog/client';
+import type { Torrent } from '../../src/api/types';
 import { monitorNative } from '../src/monitor/native';
 import { applySchedule } from '../src/monitor/ui';
 import { checkLocalServerUpdate, localUpdatePrompt, setLocalServerDeps } from '../src/server/localServer';
@@ -27,39 +52,78 @@ import { addServer, setActiveServer, servers } from '../../src/store/servers';
 import { torrents } from '../../src/store/library';
 import { HOST_NAME, type HostPort } from '../src/monitor/host';
 
+const server = 'http://192.168.1.30:8090';
+const GB = 1024 ** 3;
+const filesOf = (names: string[]) => JSON.stringify({ TorrServer: { Files: names.map((p, i) => ({ id: i + 1, path: p, length: 1000 })) } });
+const DUNE: Torrent = { hash: 'd'.repeat(40), title: 'Dune (2021) 2160p', category: 'movie', stat: 3, torrent_size: 12 * GB, timestamp: 1, data: filesOf(['Dune (2021) 2160p.mkv']) };
+const S1: Torrent = { hash: 's1', title: 'Тёмная материя / Dark Matter (2024) [S01] 1080p WEB-DL', category: 'tv', stat: 3, torrent_size: 4 * GB, timestamp: 1, data: filesOf(['S01E01.mkv', 'S01E02.mkv']) };
+const S2: Torrent = { hash: 's2', title: 'Тёмная материя / Dark Matter (2025) [S02] 2160p WEB-DL', category: 'tv', stat: 3, torrent_size: 6 * GB, timestamp: 4, data: filesOf(['S02E01.mkv', 'S02E02.mkv']) };
+const FOUND: CatalogTitle[] = [{ kind: 'tv', id: 22, title: 'Тёмная материя', original: 'Dark Matter', year: 2024, poster: '', rating: 7.6 }];
+// season 3 is missing from the library, season 4 has not aired yet
+const SHOW: CatalogCard = {
+  kind: 'tv', id: 22, title: 'Тёмная материя', original: 'Dark Matter', year: 2024, poster: '', rating: 7.6,
+  backdrop: '', genres: [], runtime: 50, overview: '', cast: [], airing: true,
+  seasons: [
+    { number: 4, episodes: 8, year: 2027, aired: 0, airDate: '2099-01-01' },
+    { number: 3, episodes: 10, year: 2026, aired: 0, airDate: '2026-01-10' },
+    { number: 2, episodes: 10, year: 2025, aired: 10 },
+    { number: 1, episodes: 9, year: 2024, aired: 9 },
+  ],
+};
+
 async function flush() {
   await act(async () => {
-    for (let i = 0; i < 8; i++) await Promise.resolve();
+    for (let i = 0; i < 15; i++) await Promise.resolve();
   });
 }
 
 let el: HTMLElement;
-
-function mountAdd() {
+function mount(node: preact.JSX.Element): void {
   document.body.innerHTML = '<div id="app"></div>';
   el = document.getElementById('app')!;
-  act(() => render(<Add />, el));
+  act(() => render(node, el));
+}
+const button = (text: string) =>
+  Array.from(el.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === text) as HTMLButtonElement | undefined;
+const chip = (text: string) => (Array.from(el.querySelectorAll('.m-chip')).find((c) => (c.textContent || '').trim() === text) as HTMLButtonElement | undefined);
+
+function fakeCatalog(): void {
+  setCatalogClientForTests({
+    novelties: vi.fn(() => Promise.resolve({ items: [], pages: 0 })),
+    discover: vi.fn(() => Promise.resolve({ items: [], pages: 0 })),
+    search: vi.fn(() => Promise.resolve({ items: FOUND, pages: 1 })),
+    card: vi.fn(() => Promise.resolve(SHOW)),
+    season: vi.fn((_id: number, n: number): Promise<SeasonDetails> =>
+      Promise.resolve({ number: n, name: 'Сезон ' + n, airDate: n === 3 ? '2098-01-01' : n === 4 ? '2099-01-01' : '', overview: '', episodes: [] }),
+    ),
+  } as unknown as CatalogClient);
 }
 
-const server = 'http://192.168.1.30:8090';
+function seriesKey(): string {
+  return (groupLibrary([S1, S2]).find((x) => x.kind === 'series') as SeriesGroup).key;
+}
+
+function type(sel: string, v: string): void {
+  const input = el.querySelector(sel) as HTMLInputElement;
+  act(() => {
+    input.value = v;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 
 describe('store build gates', () => {
   beforeEach(() => {
     flag.store = true;
+    localStorage.clear();
+    recall.mockClear();
     addServer({ url: server, name: 'TS' });
     setActiveServer(server);
-    torrents.value = [
-      {
-        Hash: 'a'.repeat(40),
-        Name: 'Dune 2021 2160p',
-        Size: 1e10,
-        BytesSent: 0,
-        Uploaded: 0,
-        Progress: 100,
-        Status: 'Running',
-        FileStats: [],
-      } as never,
-    ];
+    torrents.value = [DUNE, S1, S2];
+    reloadProgress();
+    serverViewed.value = [];
+    resetSeriesMatches();
+    fakeCatalog();
+    resetTo({ name: 'library' });
   });
 
   afterEach(() => {
@@ -69,30 +133,97 @@ describe('store build gates', () => {
     resetAddSearch();
     resetSearchScope();
     setCatalogMode('mine');
+    setCatalogClientForTests(null);
     document.body.innerHTML = '';
     delete (window as unknown as { [HOST_NAME]?: HostPort })[HOST_NAME];
   });
 
-  it('keeps the own-library search and closes the tracker tabs of the add screen', async () => {
-    mountAdd();
+  it('finds the user\'s own release in the add screen and offers no way out to trackers', async () => {
+    mount(<Add />);
     await flush();
     // the «Мои / Обзор / Источники» switch is not offered at all
     expect(el.querySelectorAll('[data-scope]').length).toBe(0);
-    const field = el.querySelector('input[type="search"]') as HTMLInputElement;
-    act(() => {
-      field.value = 'Dune';
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    type('input[type="search"]', 'Dune');
     await flush();
-    // the own library is searched, and nothing offers to continue in the catalog or on trackers
-    expect(el.querySelector('[data-search-mine="list"], [data-search-mine="none"]')).not.toBeNull();
+    // the card of the own server is really there (not an empty result list)
+    expect(el.querySelector('[data-search-mine="list"]')).not.toBeNull();
+    expect(Array.from(el.querySelectorAll('[data-mine-item]')).some((r) => (r.textContent || '').includes('Dune'))).toBe(true);
+    // and nothing offers to continue in the catalog or on tracker sites
     expect(el.querySelectorAll('[data-search-to]').length).toBe(0);
-    expect(el.querySelector('[data-magnet-block]')).toBeNull();
+  });
+
+  it('says nothing was found without offering the tracker search', async () => {
+    mount(<Add />);
+    await flush();
+    type('input[type="search"]', 'ZZZ нет такого');
+    await flush();
+    expect(el.querySelector('[data-search-mine="none"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-search-to]').length).toBe(0);
+  });
+
+  it('keeps the controls for the user\'s own link and torrent file', async () => {
+    mount(<Add />);
+    await flush();
+    expect(el.querySelector('[data-magnet-open]')).not.toBeNull();
+    expect(el.querySelector('[data-torrent-open]')).not.toBeNull();
+    act(() => (el.querySelector('[data-magnet-open]') as HTMLElement).click());
+    expect(el.querySelector('[data-magnet-block]')).not.toBeNull();
+    expect(el.querySelector('[data-magnet-block] button')).not.toBeNull();
+  });
+
+  it('does not search trackers when a screen asks it to run a search', async () => {
+    // «Найти раздачи» of a missing season arrives as { query, run: true }
+    mount(<Add query="тёмная материя s03" run />);
+    await flush();
+    expect(recall).not.toHaveBeenCalled();
+    // the same mount in a regular build does search: the assertion above can actually fail
+    flag.store = false;
+    resetAddSearch();
+    resetSearchScope();
+    mount(<Add query="тёмная материя s03" run />);
+    await flush();
+    flag.store = true;
+    expect(recall).toHaveBeenCalled();
+  });
+
+  it('hides the tracker actions of a saved series and keeps its seasons', async () => {
+    navigate({ name: 'series', key: seriesKey() });
+    mount(<Series seriesKey={seriesKey()} />);
+    await flush();
+    const missing = chip('Найти сезон 3');
+    expect(missing).toBeDefined();
+    act(() => missing!.click());
+    await flush();
+    // the season is selectable, but the way to a tracker search is gone
+    expect(el.querySelector('.m-sh-missing')).not.toBeNull();
+    expect(button('Найти раздачи')).toBeUndefined();
+    const future = el.querySelector('.m-chip-future') as HTMLButtonElement | null;
+    expect(future).not.toBeNull();
+    act(() => future!.click());
+    await flush();
+    // a reminder is a subscription this build never checks: neither «Напомнить» nor its state
+    expect(button('Напомнить')).toBeUndefined();
+    expect(button('Напоминание включено')).toBeUndefined();
   });
 
   it('does not let the catalog mode leave «Мои»', () => {
     setCatalogMode('discover');
     expect(catalogMode.value).toBe('mine');
+  });
+
+  it('hides the settings rows whose screens are closed and still reports an empty search', async () => {
+    mount(<Settings />);
+    await flush();
+    expect(el.querySelectorAll('.m-set-row').length).toBeGreaterThan(0);
+    type('[data-settings-search]', 'Где искать');
+    await flush();
+    // the row leads to the closed `sources` screen, so it is gone, and its words no longer count as a hit
+    expect(el.querySelector('[data-row="sources"]')).toBeNull();
+    expect(el.querySelector('[data-settings-empty]')).not.toBeNull();
+    type('[data-settings-search]', 'Следить за новым');
+    await flush();
+    expect(el.querySelector('[data-row="monitor"]')).toBeNull();
+    expect(el.querySelector('[data-settings-empty]')).not.toBeNull();
   });
 
   it('cancels the background check schedule', async () => {
@@ -156,39 +287,6 @@ describe('store build gates', () => {
     expect(componentPrompt.value).toBeNull();
   });
 
-  it('does not run the phone search server for the TV', async () => {
-    const { tvSearchOn, setTvSearch } = await import('../src/tv/phoneRpc');
-    const { tvs } = await import('../src/tv/tvStore');
-    const { native } = await import('../src/platform/native');
-    tvs.value = [{ ip: '192.168.1.20', name: 'LG', kind: 'lg', port: 8088 } as never];
-    // an LG is saved, which normally turns the service on by default
-    expect(tvSearchOn.value).toBe(false);
-    const asked: boolean[] = [];
-    const n = native as unknown as { rpcSetEnabled(on: boolean): Promise<never> };
-    const was = n.rpcSetEnabled;
-    n.rpcSetEnabled = (on: boolean) => {
-      asked.push(on);
-      return Promise.reject(new Error('no android'));
-    };
-    try {
-      await setTvSearch(true);
-    } finally {
-      n.rpcSetEnabled = was;
-      tvs.value = [];
-    }
-    expect(asked).toEqual([]);
-  });
-
-  it('hides the TV search switch from the settings', async () => {
-    const { Settings } = await import('../src/screens/Settings');
-    document.body.innerHTML = '<div id="app"></div>';
-    el = document.getElementById('app')!;
-    act(() => render(<Settings />, el));
-    await flush();
-    expect(el.querySelectorAll('.m-set-row').length).toBeGreaterThan(0);
-    expect(el.querySelector('[data-row="tv-search-service"]')).toBeNull();
-  });
-
   it('serves the TV search server no trackers', async () => {
     vi.resetModules();
     const { createRpcHandler } = await import('../src/rpc/handler');
@@ -199,7 +297,7 @@ describe('store build gates', () => {
     await expect(handler.dispatch('setSourceEnabled', { id: 'nnmclub', on: true })).rejects.toMatchObject({ code: 'unknown_method' });
     // subscriptions are tracker searches on a schedule: the methods are absent, as on an older phone build
     await expect(handler.dispatch('feed', {})).rejects.toMatchObject({ code: 'unknown_method' });
-    // the remote and the ad hiding keep working
+    // the account channel the TV needs for ad hiding stays: the remote keeps working
     expect(await handler.dispatch('ompSubscribed', {})).toEqual({ subscribed: false });
   });
 });

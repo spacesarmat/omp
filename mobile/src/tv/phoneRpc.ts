@@ -6,7 +6,6 @@ import { monitorNative } from '../monitor/native';
 import { tvs } from './tvStore';
 import { loadJson, saveJson } from '../../../src/store/storage';
 import { ompSubscribed } from '../../../src/billing/entitlement';
-import { STORE_BUILD } from '../../../src/storeMode';
 import { onBillingChange } from '../../../src/billing/session';
 
 export const TV_SEARCH_KEY = 'tsp.tvSearchService';
@@ -15,9 +14,7 @@ const stored = signal<boolean | null>(loadJson<boolean | null>(TV_SEARCH_KEY, nu
 
 /** The stored choice; while there is none, on as soon as an LG TV is saved (Android TV searches with its own sources). */
 export const tvSearchOn: ReadonlySignal<boolean> = computed(() =>
-  // the service is a tracker search server for the TV, so the store build never runs it; answering false here also
-  // stops a service that an earlier sideload install of the same app left enabled
-  STORE_BUILD ? false : stored.value === null ? tvs.value.some((t) => t.kind !== 'atv') : stored.value,
+  stored.value === null ? tvs.value.some((t) => t.kind !== 'atv') : stored.value,
 );
 
 /** What the service reported last; null while off or unknown. */
@@ -139,8 +136,6 @@ function apply(on: boolean): Promise<void> {
 
 /** Stores the choice, switches the service and refreshes [rpcInfo]. */
 export function setTvSearch(on: boolean): Promise<void> {
-  // the switch is not offered in the store build; a call that arrives from a synced setting still must not start it
-  if (STORE_BUILD) return Promise.resolve();
   saveJson(TV_SEARCH_KEY, on);
   applied = on; // the effect sees no change and does not apply it a second time
   stored.value = on;
