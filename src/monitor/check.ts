@@ -158,6 +158,8 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       const at = o.now === undefined ? Date.now() : o.now;
       const isNew = (r: SourceResult) => !isSeen(r, index) && sourcesOf(r).some((id) => known.indexOf(id) >= 0);
       let fresh = matched.filter(isNew);
+      // everything the run considered new, before «Только лучшее качество» left one pick out of it
+      const candidates = fresh;
       if (sub.better) fresh = bestOnly(sub.id, fresh, matched.filter((r) => !isNew(r)));
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
       addFindings(base.findings);
@@ -168,6 +170,21 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       base.lost.forEach((f) => {
         lostEntry[seenEntry(f.result)] = true;
       });
+      // a lost pick has to stay retryable, and the floor of «Только лучшее качество» is the best rank among the
+      // results seen before too: so the alternatives it dropped (same or better quality) stay unseen with it,
+      // otherwise one of them becomes the floor and hides the lost release for good
+      if (base.lost.length) {
+        let lostRank = -1;
+        base.lost.forEach((f) => {
+          const q = qualityRank(f.result.Title);
+          if (q > lostRank) lostRank = q;
+        });
+        const picked = base.findings.map((f) => f.result);
+        candidates.forEach((r) => {
+          if (picked.indexOf(r) >= 0) return;
+          if (qualityRank(r.Title) >= lostRank) lostEntry[seenEntry(r)] = true;
+        });
+      }
       const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
       // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
       // because the rest are already seen and would never be offered again

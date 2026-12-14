@@ -3,6 +3,7 @@ import { checkSubscriptions, checkSubscription, type SearchFn } from '../../src/
 import { bestRelease } from '../../src/monitor/bestRelease';
 import { addSubscription, bestRank, FOUND_KEY, hasBestRank, findingsOf, loadFound, removeSubscription, seenKeys, unseenCount, updateSubscription } from '../../src/monitor/subs';
 import { resultKeys } from '../../src/monitor/match';
+import { qualityRank } from '../../src/monitor/quality';
 import type { Subscription } from '../../src/monitor/types';
 import type { SearchAllOptions, SearchHandle } from '../../src/sources/search';
 import type { SourceContext, SourceResult } from '../../src/sources/types';
@@ -153,11 +154,11 @@ describe('checkSubscription', () => {
     const pages: { [q: string]: SourceResult[] } = { Дюна: [res('Дюна 1080p', { hash: 'a'.repeat(40) })] };
     await checkSubscription(ctx, sub, { search: fakeSearch(pages, calls), now: 5000 });
     const before = bestRank(sub.id);
-    // two different 2160p releases appear at once: «Только лучшее качество» reports one of them
-    pages['Дюна'] = pages['Дюна'].concat([
-      res('Дюна 2160p WEB-DL', { hash: 'b'.repeat(40) }),
-      res('Дюна 2160p BluRay', { hash: 'c'.repeat(40) }),
-    ]);
+    // two different releases of the SAME quality rank appear at once: «Только лучшее качество» reports one pick
+    const webDl = res('Дюна 2160p WEB-DL', { hash: 'b'.repeat(40) });
+    const webRip = res('Дюна 2160p WEBRip', { hash: 'c'.repeat(40) });
+    expect(qualityRank(webDl.Title)).toBe(qualityRank(webRip.Title));
+    pages['Дюна'] = pages['Дюна'].concat([webDl, webRip]);
     const real = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k: string, v: string) {
       if (k === FOUND_KEY) throw new Error('quota exceeded');
