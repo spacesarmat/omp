@@ -7,7 +7,7 @@ import type { Source, SourceContext, SourceResult } from '../sources/types';
 import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from './match';
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
-import { addFindings, bestRank, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
+import { addFindings, bestRank, findingsOf, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
 import { reportFindings } from './subsReport';
 import type { Finding, Subscription } from './types';
 
@@ -47,6 +47,12 @@ export interface SubCheckResult {
   /** Source ids that answered / failed. No answer at all leaves the seen keys untouched. */
   answered: string[];
   failed: string[];
+  /**
+   * Findings this run reported that are not in the store (a refused write is swallowed by saveJson, or the list
+   * cap pushed the newest out). Their keys stay unseen, so the next check reports them again, and nothing is
+   * announced over Telegram for them. Empty or missing: everything landed.
+   */
+  lost?: Finding[];
 }
 
 export interface CheckResult {
@@ -145,22 +151,53 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
     // deleted or edited while the search ran: its findings and seen results would be orphans (or stale)
     if (!sameSearch(sub, getSubscription(sub.id))) return base;
     const matched = filterForSubscription(sub, out.results);
+    const lostEntry: { [e: string]: true } = {};
     if (seen !== null) {
       const known = seenSources(sub.id);
       const index = seenIndex(seen);
       const at = o.now === undefined ? Date.now() : o.now;
       const isNew = (r: SourceResult) => !isSeen(r, index) && sourcesOf(r).some((id) => known.indexOf(id) >= 0);
       let fresh = matched.filter(isNew);
+      // everything the run considered new, before «Только лучшее качество» left one pick out of it
+      const candidates = fresh;
       if (sub.better) fresh = bestOnly(sub.id, fresh, matched.filter((r) => !isNew(r)));
       base.findings = fresh.map((r) => ({ subId: sub.id, key: resultKeys(r)[0], result: r, at }));
       addFindings(base.findings);
-      // billing announces them in Telegram when the person turned the switch on for this subscription
-      if (sub.notifyTelegram === true) void reportFindings(ctx, sub, base.findings);
+      // the store keeps the stamp of the run that wrote it: a finding whose key and time are not there did not
+      // land (a full storage, the FOUND_MAX cap). It stays unseen so the next check finds it again
+      const kept = findingsOf(sub.id);
+      base.lost = base.findings.filter((f) => !kept.some((x) => x.key === f.key && x.at === f.at));
+      base.lost.forEach((f) => {
+        lostEntry[seenEntry(f.result)] = true;
+      });
+      // a lost pick has to stay retryable, and the floor of «Только лучшее качество» is the best rank among the
+      // results seen before too: so the alternatives it dropped (same or better quality) stay unseen with it,
+      // otherwise one of them becomes the floor and hides the lost release for good
+      if (base.lost.length) {
+        let lostRank = -1;
+        base.lost.forEach((f) => {
+          const q = qualityRank(f.result.Title);
+          if (q > lostRank) lostRank = q;
+        });
+        const picked = base.findings.map((f) => f.result);
+        candidates.forEach((r) => {
+          if (picked.indexOf(r) >= 0) return;
+          if (qualityRank(r.Title) >= lostRank) lostEntry[seenEntry(r)] = true;
+        });
+      }
+      const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
+      // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
+      // because the rest are already seen and would never be offered again
+      if (sub.notifyTelegram === true && saved.length) void reportFindings(ctx, sub, saved);
     }
-    rememberSeen(sub.id, matched.map(seenEntry), out.answered);
-    // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently
+    rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
+    // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.
+    // A release that did not reach the store does not raise the bar: bestOnly would hide it for good
     if (sub.better) {
-      rememberBestRank(sub.id, topRank(matched));
+      // While a finding did not reach the store, the quality floor keeps its old value: the retry the message
+      // promised has to stay eligible. A sibling of the same rank that was stored (and is now seen) would
+      // otherwise raise the floor and hide the lost release for good.
+      if (!base.lost || !base.lost.length) rememberBestRank(sub.id, topRank(matched));
       const best = bestListed(matched);
       if (best) rememberBestRelease(sub.id, best);
       else forgetBestRelease(sub.id);

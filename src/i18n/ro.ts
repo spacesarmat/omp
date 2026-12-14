@@ -1353,6 +1353,7 @@ export const ro: typeof ru = {
       pause: "Pauză",
       resume: "A anula pauza",
       held: "Abonamentul este suspendat. Verificarea nu se lansează.",
+      checkError: "Verificarea nu s-a finalizat - încearcă din nou",
       checks: "Verificări: {n}",
       openCard: "Card",
       saveAsk: "Doriți să salvați modificările?",

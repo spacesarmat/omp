@@ -1453,6 +1453,7 @@ export const az: EnDict<typeof ru> = {
       pause: "Fasilə",
       resume: "Oynatmağı bərpa et",
       held: "Abunəlik dayandırılıb. Ödəniş başlamayacaq.",
+      checkError: "Yoxlama tamamlanmadı - yenidən cəhd edin",
       checks: "Çeklər: {n}",
       openCard: "Kart",
       saveAsk: "Dəyişiklikləri yadda saxla?",

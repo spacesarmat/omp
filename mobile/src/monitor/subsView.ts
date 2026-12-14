@@ -165,7 +165,9 @@ export function isCheckingSub(id: string): boolean {
 /**
  * Checks one subscription now, in the app, through checkSubscription (its filters and «Только лучшее качество» there):
  * a search the person starts, so a site whose background requests are paused (ipBan.ts) is still asked, like any search
- * of theirs. Toast: «Найдено новых: N» / «Новых раздач нет»; the first check only remembers what is there. Never rejects.
+ * of theirs. Toast: «Найдено новых: N» / «Новых раздач нет»; the first check only remembers what is there. A run that
+ * broke, that reached nothing because the device is offline, or whose finds did not reach storage says so instead of
+ * blaming the sites. Never rejects.
  */
 export function checkSubNow(id: string): Promise<void> {
   const sub = getSubscription(id);
@@ -179,13 +181,21 @@ export function checkSubNow(id: string): Promise<void> {
   const end = () => {
     checkingSubs.value = checkingSubs.value.filter((x) => x !== id);
   };
+  // the device itself has no network: blaming «сайты не ответили» would send the person to the wrong door
+  const offline = () => typeof navigator === 'object' && navigator.onLine === false;
   let run: Promise<void>;
   try {
     run = checkSubscription(phoneSourceContext(), sub).then((r) => {
       end();
-      rememberCheck(id, Date.now());
+      const answered = r.answered.length > 0;
+      // what the run did decides, not the connection at its end: the network can drop while the last source is
+      // still running, and an answered run really did check
+      // lost: the store refused the write (saveJson swallows it), so those releases are not even visible yet
+      const lost = (r.lost || []).length > 0;
+      if (answered && !lost) rememberCheck(id, Date.now());
       reloadMonitor();
-      if (!r.answered.length) showToast(t('news.noAnswerLater'));
+      if (lost) showToast(t('monitor.sub.checkError'));
+      else if (!answered) showToast(offline() ? t('common.offlineTitle') : t('news.noAnswerLater'));
       else if (r.first) showToast(t('news.subFirstCheck'));
       else showToast(r.findings.length ? t('monitor.foundNew', { n: r.findings.length }) : t('monitor.noNew'));
     });
@@ -194,6 +204,7 @@ export function checkSubNow(id: string): Promise<void> {
   }
   return run.catch(() => {
     end();
-    showToast(t('news.noAnswerLater'));
+    // the check itself broke (a source threw): say that, not «sites silent»
+    showToast(offline() ? t('common.offlineTitle') : t('monitor.sub.checkError'));
   });
 }

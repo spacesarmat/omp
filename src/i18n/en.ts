@@ -1371,6 +1371,7 @@ export const en: EnDict<typeof ru> = {
       pause: 'Pause',
       resume: 'Resume',
       held: 'The subscription is paused. Checks do not run.',
+      checkError: 'Check did not finish - try again',
       checks: 'Checks: {n}',
       openCard: 'Card',
       saveAsk: 'Save the changes?',
