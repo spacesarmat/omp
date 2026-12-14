@@ -13,6 +13,7 @@ coverage/
 OMP-DEVELOPER.md
 .idea/
 dist-mobile/
+dist-mobile-store/
 android/app/build/
 android/.gradle/
 android/local.properties

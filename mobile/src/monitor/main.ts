@@ -9,12 +9,15 @@ import { configuredCleartextUrls } from '../../../src/cleartextSync';
 import { cleartextHosts } from '../cleartextHosts';
 import { windowHost } from './host';
 import { flushLog, installStorageWarnings } from '../../../src/lib/log';
+import { STORE_BUILD } from '../../../src/storeMode';
 import { runMonitor } from './page';
 import { createTlsTransport } from '../../../src/api/torrServerTls';
 import { setTorrServerTransport } from '../../../src/api/torrserver';
 
 const host = windowHost();
-if (host) {
+// the store build has no subscriptions: they search public trackers on a schedule, which is exactly what the
+// store rules forbid, so the background page does nothing here (and the app never schedules it)
+if (host && !STORE_BUILD) {
   registerBuiltinSources();
   // this page is its own JS context: without the hook a storage that refused a write during a scheduled check
   // would lose it silently, and the app cannot replay another context's memory

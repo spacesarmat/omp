@@ -6,6 +6,7 @@ import { APP_VERSION } from '../../../src/version';
 import { apkFor, updateNotes, updateTitle } from '../../../src/lib/updateInfo';
 import type { ApkAbi, UpdateInfo } from '../../../src/lib/updateInfo';
 import { t, fmtNumber } from '../../../src/i18n';
+import { STORE_BUILD } from '../../../src/storeMode';
 
 export type ApkInstaller = (
   url: string,
@@ -88,10 +89,13 @@ export function UpdateSheet({ info }: { info: UpdateInfo }) {
 
   // the permission is not given yet: what Android is about to ask, before its page opens
   const [asking, setAsking] = useState(false);
-  // store channel (RuStore): in-app install is forbidden, offer the store listing instead
-  const [storeChannel, setStoreChannel] = useState(false);
+  // store channel (RuStore): in-app install is forbidden, offer the store listing instead. In the store build it
+  // is the channel by definition - a phone that happens to allow installing APKs must not turn this build into a
+  // sideload loader, which is what the store rules forbid
+  const [storeChannel, setStoreChannel] = useState(STORE_BUILD);
 
   useEffect(() => {
+    if (STORE_BUILD) return;
     let dead = false;
     (selfInstallReader ?? native.selfInstallEnabled.bind(native))().then(
       (en) => { if (!dead) setStoreChannel(!en); },

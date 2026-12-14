@@ -5,6 +5,7 @@ import { freshText } from '../monitor/text';
 import { t } from '../../../src/i18n';
 import { latestUpdate } from '../../../src/store/updates';
 import { activeTv } from '../tv/tvStore';
+import { storeHiddenRoute } from '../../../src/storeMode';
 
 export type Tab = 'library' | 'news' | 'add' | 'remote' | 'settings';
 
@@ -39,10 +40,11 @@ export function desktopNavItems(): { id: Tab; label: string; d: string }[] {
   }));
 }
 
-/** The tabs shown now (the swipe between tabs follows them): «Пульт» only once a TV is paired. */
+/** The tabs shown now (the swipe between tabs follows them): «Пульт» only once a TV is paired, and the store
+ * build has no «Поиск» and no «Новости» - both exist to look for other people's releases. */
 export function visibleTabIds(): Tab[] {
   const tv = !!activeTv.value;
-  return TAB_IDS.filter((id) => id !== 'remote' || tv);
+  return TAB_IDS.filter((id) => (id !== 'remote' || tv) && !storeHiddenRoute(id));
 }
 
 export function NavBar({ active }: { active: Tab }) {

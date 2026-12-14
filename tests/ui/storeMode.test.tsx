@@ -11,7 +11,9 @@ vi.mock('../../src/storeMode', () => ({
     return flag.store;
   },
   publicSearchEnabled: () => !flag.store,
+  storeHiddenRoute: (name: string) => flag.store && HIDDEN.indexOf(name) >= 0,
 }));
+const HIDDEN = ['add', 'title', 'person', 'seasonCard', 'series', 'news', 'subFindings', 'monitor', 'sources', 'sourceSite', 'flaresolverr', 'localServer', 'install', 'audiobookSearch'];
 
 import { tvLibraryTabs } from '../../src/lib/libraryView';
 import { TopBar } from '../../src/ui/TopBar';
