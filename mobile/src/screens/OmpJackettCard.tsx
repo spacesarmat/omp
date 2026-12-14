@@ -24,7 +24,7 @@ import {
   startTelegramLink,
 } from '../../../src/sources/ompJackett';
 import { phoneSourceContext } from '../searchContext';
-import { lastReportState } from '../../../src/monitor/subsReport';
+import { lastReportState, queuedReports } from '../../../src/monitor/subsReport';
 import { TextField } from '../ui/TextField';
 import { askConfirm } from '../ui/confirm';
 import { billShown, formatPayAmount, paymentDate, paymentKind } from '../../../src/lib/accountBill';
@@ -216,15 +216,16 @@ export function OmpJackettCard() {
             {linkBusy ? t('sources.billing.linking') : t('sources.billing.linkTelegram')}
           </button>
         )}
-        {/* what became of the findings: waiting batches come first, so a successful send does not hide them */}
+        {/* what became of the findings. Waiting is read from the queue itself: a batch is stored before the
+            request answers, so a page killed mid-send still shows what has not gone out */}
         {(() => {
+          const waiting = queuedReports();
           const st = lastReportState();
+          if (waiting > 0) {
+            return <p class="m-small m-muted" data-tg-report>{t('sources.billing.tgNotSent', { n: waiting })}</p>;
+          }
           if (!st) return null;
-          return (
-            <p class="m-small m-muted" data-tg-report>
-              {st.queued > 0 ? t('sources.billing.tgNotSent', { n: st.queued }) : t('sources.billing.tgSent', { n: st.n })}
-            </p>
-          );
+          return <p class="m-small m-muted" data-tg-report>{t('sources.billing.tgSent', { n: st.n })}</p>;
         })()}
       </div>
 

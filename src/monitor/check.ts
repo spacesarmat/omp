@@ -8,7 +8,7 @@ import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from 
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
 import { addFindings, bestRank, findingsOf, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
-import { flushReports, reportFindings } from './subsReport';
+import { flushReports, holdReport } from './subsReport';
 import type { Finding, Subscription } from './types';
 
 /** searchAll or a test double. */
@@ -194,7 +194,13 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
       // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
       // because the rest are already seen and would never be offered again
-      if (sub.notifyTelegram === true && saved.length) void reportFindings(ctx, sub, saved);
+      if (sub.notifyTelegram === true && saved.length && !holdReport(ctx, sub, saved)) {
+        // the queue itself did not fit into storage (a full phone) and the wire has not answered yet: should it
+        // fail too, these releases would never be announced, so they stay unseen and the next check tries again
+        saved.forEach((f) => {
+          lostEntry[seenEntry(f.result)] = true;
+        });
+      }
     }
     rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.

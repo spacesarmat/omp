@@ -1,10 +1,12 @@
 // A subscription the person wants announced in Telegram sends its new finds to billing; the bot then writes
 // them (ops/billing/src/subsNotify.mjs). The check itself runs here, on the device, so this is the only place
-// that knows what was new. Reporting never blocks or breaks a check: it is fire and forget, and a device that
-// is offline simply misses that one batch (the next check reports its own new finds).
+// that knows what was new. Reporting never blocks or breaks a check: it is fire and forget. A device that is
+// offline keeps the batch in a queue (queue below) and sends it on a later cycle, because the finds of that
+// batch are already marked seen on the phone and no next check would offer them again.
 import { billingPost } from '../billing/client';
 import { withDeviceToken } from '../billing/tokens';
 import { loadJson, saveJson } from '../store/storage';
+import { getSubscription } from './subs';
 import type { SourceContext } from '../sources/types';
 import type { Finding, Subscription } from './types';
 
@@ -99,8 +101,38 @@ function queued(): string[] {
   return Array.isArray(raw) ? raw.filter((s) => typeof s === 'string' && s) : [];
 }
 
-function saveQueue(list: string[]): void {
-  saveJson(QUEUE_KEY, list.slice(-QUEUE_MAX));
+function saveQueue(list: string[]): boolean {
+  return saveJson(QUEUE_KEY, list.slice(-QUEUE_MAX));
+}
+
+function subIdOf(payload: string): string {
+  try {
+    return String((JSON.parse(payload) as { subscriptionId?: unknown }).subscriptionId || '');
+  } catch (e) {
+    return '';
+  }
+}
+
+/** True when this subscription still wants notices (deleted or switched off: its queued batches are dropped). */
+function stillWants(payload: string): boolean {
+  const id = subIdOf(payload);
+  if (!id) return false;
+  const sub = getSubscription(id);
+  return !!sub && sub.notifyTelegram === true;
+}
+
+/**
+ * Drops the queued batches of one subscription: the person switched its notices off or deleted it, and a batch
+ * that survives would be announced later as if nothing happened (billing reads its time as newer than the
+ * switch-off mark). Local only - it does not wait for the server.
+ */
+export function dropQueuedFor(subId: string): number {
+  if (!subId) return 0;
+  const list = queued();
+  const kept = list.filter((p) => subIdOf(p) !== subId);
+  if (kept.length === list.length) return 0;
+  saveQueue(kept);
+  return list.length - kept.length;
 }
 
 function itemsWaiting(): number {
@@ -155,19 +187,35 @@ async function sendOrQueue(ctx: SourceContext, payload: string, send?: Send): Pr
   // durable first: a background check does not wait for this request, and the page can be destroyed while it is
   // still in flight (Android drops the bridge replies after finish). If the answer never arrives, the batch is
   // already stored and a later cycle sends it
-  enqueue(payload);
+  const held = enqueue(payload);
   const took = await post(ctx, payload, send);
   if (took) drop(payload);
   noteState(took, took ? n : 0);
   return took;
 }
 
+/**
+ * Puts the report in the queue synchronously and says whether storage kept it. `checkSubscription` needs the
+ * answer before the network: a batch that fits neither in the queue nor later in the wire would be announced
+ * never, while its finds are already marked seen - so the caller keeps those finds unseen instead.
+ */
+export function holdReport(ctx: SourceContext, sub: Subscription, findings: Finding[], send?: Send): boolean {
+  const payload = buildReport(sub, findings);
+  if (!payload) return false;
+  const held = enqueue(payload);
+  void post(ctx, payload, send).then((took) => {
+    if (took) drop(payload);
+    noteState(took, took ? itemsOf(payload) : 0);
+  });
+  return held;
+}
+
 /** Adds a batch to the queue unless the same one is already waiting; keeps the newest QUEUE_MAX. */
-function enqueue(payload: string): void {
+function enqueue(payload: string): boolean {
   const list = queued();
-  if (list.indexOf(payload) >= 0) return;
+  if (list.indexOf(payload) >= 0) return true;
   list.push(payload);
-  saveQueue(list);
+  return saveQueue(list);
 }
 
 /** Removes one delivered batch, reading the queue as it is now (another cycle may have appended to it). */
@@ -180,22 +228,34 @@ function drop(payload: string): void {
 }
 
 let draining: Promise<{ sent: number; left: number }> | null = null;
+/** After a failed flush the next attempt waits: a phone without network checks many subscriptions in a row. */
+export const FLUSH_RETRY_MS = 10 * 60 * 1000;
+let retryAfter = 0;
+
+/** Forgets the backoff (tests, and a person who just turned the network on). */
+export function clearFlushBackoff(): void {
+  retryAfter = 0;
+}
 
 /**
  * Sends what earlier cycles could not deliver (oldest first). Stops at the first failure, so a device without
- * network does not spend a timeout per batch. Each success removes just that batch from the queue as it is now,
- * so a report appended by a check running alongside survives. One flush at a time: a second caller joins the one
- * in flight instead of racing it.
+ * network does not spend a timeout per batch, and does not try again for FLUSH_RETRY_MS - otherwise every
+ * subscription of a run repeats the same doomed request. Each success removes just that batch from the queue as
+ * it is now, so a report appended by a check running alongside survives. One flush at a time: a second caller
+ * joins the one in flight instead of racing it.
  */
 export function flushReports(ctx: SourceContext, send?: Send): Promise<{ sent: number; left: number }> {
   if (draining) return draining;
+  if (Date.now() < retryAfter) return Promise.resolve({ sent: 0, left: queued().length });
   draining = runFlush(ctx, send).then(
     (r) => {
       draining = null;
+      if (r.left > 0) retryAfter = Date.now() + FLUSH_RETRY_MS;
       return r;
     },
     () => {
       draining = null;
+      retryAfter = Date.now() + FLUSH_RETRY_MS;
       return { sent: 0, left: queued().length };
     },
   );
@@ -207,6 +267,12 @@ async function runFlush(ctx: SourceContext, send?: Send): Promise<{ sent: number
   let sent = 0;
   for (let i = 0; i < batch.length; i++) {
     const payload = batch[i];
+    // notices were switched off or the subscription deleted while this waited for a network: it must not be
+    // announced later as news of a subscription nobody asks about anymore
+    if (!stillWants(payload)) {
+      drop(payload);
+      continue;
+    }
     const took = await post(ctx, payload, send);
     if (!took) {
       noteState(false, 0);
@@ -219,7 +285,7 @@ async function runFlush(ctx: SourceContext, send?: Send): Promise<{ sent: number
   return { sent: sent, left: queued().length };
 }
 
-/** Batches waiting for a cycle that reaches the server. */
+/** Releases waiting for a cycle that reaches the server (independent of the last attempt's result). */
 export function queuedReports(): number {
-  return queued().length;
+  return itemsWaiting();
 }

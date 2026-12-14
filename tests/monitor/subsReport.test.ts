@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { flushReports, lastReportState, QUEUE_MAX, REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
+import { saveSubs } from '../../src/monitor/subs';
+import { clearFlushBackoff, dropQueuedFor, flushReports, lastReportState, QUEUE_MAX, REPORT_MAX, buildReport, reportFindings, reportSubscriptionOff } from '../../src/monitor/subsReport';
 import type { Finding, Subscription } from '../../src/monitor/types';
 
 const H = 'a'.repeat(40);
@@ -65,7 +66,15 @@ describe('reportSubscriptionOff', () => {
 });
 
 describe('reportFindings offline queue', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    clearFlushBackoff();
+    // flushReports drops a batch whose subscription is gone or switched off, so the queue tests need real ones
+    saveSubs([
+      { id: 's1', query: 'Дюна', quality: '', sources: null, notify: true, notifyTelegram: true, createdAt: 1 },
+      { id: 'other', query: 'Другое', quality: '', sources: null, notify: true, notifyTelegram: true, createdAt: 1 },
+    ] as unknown as Subscription[]);
+  });
   const queue = () => JSON.parse(localStorage.getItem('tsp.subsReportQueue') || '[]');
 
   it('keeps a batch billing did not take and sends it on a later cycle', async () => {
@@ -142,6 +151,45 @@ describe('reportFindings offline queue', () => {
 
   it('reports no state until something was actually attempted', () => {
     expect(lastReportState()).toBeNull();
+  });
+
+  it('waits before retrying a flush that the network refused', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'одна')], () => Promise.reject(new Error('offline')));
+    let tries = 0;
+    const dead = () => {
+      tries++;
+      return Promise.reject(new Error('offline'));
+    };
+    expect((await flushReports({} as never, dead)).left).toBe(1);
+    expect(tries).toBe(1);
+    // the next subscription of the same run must not repeat the doomed request
+    expect((await flushReports({} as never, dead)).left).toBe(1);
+    expect(tries).toBe(1);
+  });
+
+  it('drops what a switched-off or deleted subscription had not sent', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'Дюна')], () => Promise.reject(new Error('offline')));
+    await reportFindings({} as never, sub({ id: 'other' }), [finding(H2, 'Другое')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(2);
+    expect(dropQueuedFor('s1')).toBe(1);
+    expect(queue().length).toBe(1);
+    expect(JSON.parse(queue()[0]).subscriptionId).toBe('other');
+    expect(dropQueuedFor('s1')).toBe(0);
+  });
+
+  it('does not send a batch whose subscription stopped wanting notices', async () => {
+    await reportFindings({} as never, sub(), [finding(H, 'Дюна')], () => Promise.reject(new Error('offline')));
+    expect(queue().length).toBe(1);
+    // the person switched the notices off (or deleted the subscription) before the network came back
+    saveSubs([{ id: 'other', query: 'Другое', quality: '', sources: null, notify: true, notifyTelegram: true, createdAt: 1 }] as unknown as Subscription[]);
+    const seen: string[] = [];
+    const out = await flushReports({} as never, (_c, body) => {
+      seen.push(body.payload);
+      return Promise.resolve({ status: 200 });
+    });
+    expect(out.sent).toBe(0);
+    expect(seen).toEqual([]);
+    expect(queue()).toEqual([]);
   });
 });
 

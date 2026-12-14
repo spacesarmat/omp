@@ -7,7 +7,7 @@ import { t, tp } from '../../../src/i18n';
 import { askNotifyOnce, reloadMonitor } from '../monitor/ui';
 import { askConfirm, askSaveChoice } from './confirm';
 import { addSubscription, loadSubs, removeSubscription, updateSubscription } from '../../../src/monitor/subs';
-import { reportSubscriptionOff } from '../../../src/monitor/subsReport';
+import { dropQueuedFor, reportSubscriptionOff } from '../../../src/monitor/subsReport';
 import { phoneSourceContext } from '../searchContext';
 import type { SubQuality, Subscription, SubscriptionInput } from '../../../src/monitor/types';
 import { allSources } from '../../../src/sources/registry';
@@ -111,6 +111,9 @@ export function SubSheet(p: {
       saved = updateSubscription(p.sub.id, input);
       // billing must stop announcing a subscription whose switch was just turned off
       if (saved && p.sub.notifyTelegram === true && notifyTelegram !== true) {
+        // and what this phone still holds for it must not go out later: it would arrive as news of a
+        // subscription nobody asks about
+        dropQueuedFor(p.sub.id);
         void reportSubscriptionOff(phoneSourceContext(), p.sub.id);
       }
     } else {
@@ -138,6 +141,7 @@ export function SubSheet(p: {
     if (!p.sub) return;
     if (!(await askConfirm(t('monitor.sub.deleteAsk', { query: p.sub.query }), t('common.delete'), { destructive: true, testId: 'PD47' }))) return;
     removeSubscription(p.sub.id);
+    dropQueuedFor(p.sub.id);
     void reportSubscriptionOff(phoneSourceContext(), p.sub.id);
     reloadMonitor();
     showToast(t('monitor.sub.deleted'));
