@@ -23,6 +23,7 @@ import {
   logCopiedNote,
   type LogInfo,
 } from '../../src/lib/log';
+import { saveJson } from '../../src/store/storage';
 
 const info: LogInfo = { version: '0.14.0', platform: 'Телефон', android: '14', model: 'Pixel 7', webview: '129' };
 
@@ -355,5 +356,26 @@ describe('helpers', () => {
     p.reason = undefined;
     expect(() => window.dispatchEvent(p)).not.toThrow();
     expect(logEntries().length).toBe(1);
+  });
+  it('a refused write is warned about once, and the log itself keeps working', () => {
+    installErrorHooks();
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === 'tsp.big') throw new Error('quota exceeded');
+      return real.call(this, k, v);
+    };
+    try {
+      expect(saveJson('tsp.big', { a: 1 })).toBe(false);
+      expect(saveJson('tsp.big', { a: 2 })).toBe(false);
+    } finally {
+      Storage.prototype.setItem = real;
+    }
+    const warned = logEntries().filter((e) => e.x.indexOf('Память приложения не приняла запись') === 0);
+    expect(warned.length).toBe(1);
+    expect(warned[0].l).toBe('warn');
+    expect(warned[0].x).toContain('tsp.big');
+    // the ring still persists afterwards: reporting a failure must not eat the log
+    flushLog();
+    expect(localStorage.getItem(LOG_KEY)).toContain('tsp.big');
   });
 });

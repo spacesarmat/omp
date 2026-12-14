@@ -501,9 +501,9 @@ function capFound(list: Finding[]): Finding[] {
   return list.filter((f) => (f.subId === BETTER_ID ? ++better <= BETTER_FOUND_MAX : ++other <= FOUND_MAX));
 }
 
-/** `list` newest first. */
-function saveFound(list: Finding[]): void {
-  saveJson(FOUND_KEY, capFound(list));
+/** `list` newest first. False when storage refused the write. */
+function saveFound(list: Finding[]): boolean {
+  return saveJson(FOUND_KEY, capFound(list));
 }
 
 /** Findings of one subscription (or EPISODES_ID), newest first. */
@@ -521,15 +521,15 @@ function sameCard(a: Finding, b: Finding): boolean {
   );
 }
 
-/** Adds findings (a finding with the same key — or of the same library torrent — is replaced), newest first. */
-export function addFindings(list: Finding[]): void {
-  if (!list.length) return;
+/** Adds findings (a finding with the same key - or of the same library torrent - is replaced), newest first. */
+export function addFindings(list: Finding[]): boolean {
+  if (!list.length) return true;
   let all = loadFound();
   list.forEach((f) => {
     all = all.filter((o) => !sameCard(o, f));
     all.push(f);
   });
-  saveFound(all.sort((a, b) => b.at - a.at));
+  return saveFound(all.sort((a, b) => b.at - a.at));
 }
 
 /** Marks findings looked at: all, those of a subscription, or only `keys` of it. */

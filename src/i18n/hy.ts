@@ -709,6 +709,7 @@ export const hy: EnDict<typeof ru> = {
     issueDescribe: "(Խնդրում ենք նկարագրեք, թե ինչ եք արել և ինչն է սխալվել)",
     issueLastErrors: "Վերջին սխալներ:",
     windowError: "Սխալ: {msg}",
+    storageFailed: "Չհաջողվեց պահպանել: {keys}",
     unknownError: "անհայտ",
     noDescription: "առանց նկարագրության",
     unhandled: "Չվերացված սխալ: {msg}",

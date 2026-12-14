@@ -660,6 +660,7 @@ export const uk: typeof ru = {
     issueDescribe: "(опишіть, що ви робили і що пішло не так)",
     issueLastErrors: "Останні помилки:",
     windowError: "Помилка: {msg}",
+    storageFailed: "Сховище застосунку відхилило запис: {keys}",
     unknownError: "невідома",
     noDescription: "без опису",
     unhandled: "Необроблена помилка: {msg}",

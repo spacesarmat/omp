@@ -709,6 +709,7 @@ export const az: EnDict<typeof ru> = {
     issueDescribe: "(Zəhmət olmasa nə etdiyinizi və nəyin səhv getdiyini təsvir edin)",
     issueLastErrors: "Son səhvlər:",
     windowError: "Səhv: {msg}",
+    storageFailed: "Tətbiq yaddaşı yazını qəbul etmədi: {keys}",
     unknownError: "Naməlum",
     noDescription: "Heç bir təsvir yoxdur",
     unhandled: "Həll edilməmiş səhv: {msg}",

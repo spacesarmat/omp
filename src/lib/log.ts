@@ -3,7 +3,7 @@
 // Every text is scrubbed before it is stored: no URLs beyond scheme + site kind, no IPs, hashes, magnets,
 // e-mails, secrets. Callers pass generic texts — never torrent titles.
 import { signal } from '@preact/signals';
-import { loadJson, saveJson, isObject } from '../store/storage';
+import { loadJson, onStorageFailure, saveJson, isObject } from '../store/storage';
 import { APP_VERSION } from '../version';
 import { t } from '../i18n';
 
@@ -527,6 +527,30 @@ export function installErrorHooks(): void {
     log('error', 'app', t('log.unhandled', { msg }));
   });
   window.addEventListener('pagehide', flushLog);
+  installStorageWarnings();
+}
+
+let reporting = false;
+let warningsInstalled = false;
+
+/**
+ * A refused write used to be invisible: the app kept working from memory and the data was gone after a restart,
+ * with nothing in the log to explain it. One warn line names the keys. The log itself writes through saveJson,
+ * so a re-entrancy flag keeps that from looping. Called by the app hooks and by the background page (its own JS
+ * context, where a failure during a scheduled check would otherwise never be seen).
+ */
+export function installStorageWarnings(): void {
+  if (warningsInstalled) return;
+  warningsInstalled = true;
+  onStorageFailure((keys) => {
+    if (reporting) return;
+    reporting = true;
+    try {
+      log('warn', 'app', t('log.storageFailed', { keys: keys.join(', ') }));
+    } finally {
+      reporting = false;
+    }
+  });
 }
 
 /** First log line of a run. */

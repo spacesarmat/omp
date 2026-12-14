@@ -691,6 +691,7 @@ export const ru = {
     issueDescribe: '(опишите, что вы делали и что пошло не так)',
     issueLastErrors: 'Последние ошибки:',
     windowError: 'Ошибка: {msg}',
+    storageFailed: 'Память приложения не приняла запись: {keys}',
     unknownError: 'неизвестная',
     noDescription: 'без описания',
     unhandled: 'Необработанная ошибка: {msg}',

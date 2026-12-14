@@ -709,6 +709,7 @@ export const tk: EnDict<typeof ru> = {
     issueDescribe: "(Näme etdiňiz we näme ýalňyşdygyny düşündiriň)",
     issueLastErrors: "Soňky säwlikler:",
     windowError: "Ýalňyşlyk: {msg}",
+    storageFailed: "Goşmanyň ýady ýazgy kabul etmedi: {keys}",
     unknownError: "näbelli",
     noDescription: "Hiç bir düşündiriş ýok",
     unhandled: "Halysyz ýalňyşlyk: {msg}",
