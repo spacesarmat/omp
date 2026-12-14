@@ -63,6 +63,20 @@ afterEach(() => {
 });
 
 describe('OMP subscription card', () => {
+  it('says what became of the findings: accepted by the server, or still waiting', async () => {
+    localStorage.setItem('tsp.subsReportState', JSON.stringify({ at: Date.now(), ok: true, n: 3 }));
+    await act(async () => render(<OmpJackettCard />, el));
+    await flush();
+    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('принято сервером: 3');
+
+    // a successful send does not hide what is still waiting for a cycle with network
+    localStorage.setItem('tsp.subsReportQueue', JSON.stringify(['{"items":[1,2]}']));
+    act(() => render(null, el));
+    await act(async () => render(<OmpJackettCard />, el));
+    await flush();
+    expect(el.querySelector('[data-tg-report]')!.textContent).toBe('не отправлено: 2');
+  });
+
   it('shows the disconnected notice until a new code works', async () => {
     setBillingNotice('revoked');
     await act(async () => render(<OmpJackettCard />, el));

@@ -8,7 +8,7 @@ import { filterForSubscription, isSeen, resultKeys, seenEntry, seenIndex } from 
 import { qualityRank } from './quality';
 import { forgetBestRelease, rememberBestRelease } from './bestRelease';
 import { addFindings, bestRank, findingsOf, getSubscription, hasBestRank, loadSubs, rememberBestRank, rememberSeen, sameSearch, seenKeys, seenSources } from './subs';
-import { reportFindings } from './subsReport';
+import { flushReports, holdReport } from './subsReport';
 import type { Finding, Subscription } from './types';
 
 /** searchAll or a test double. */
@@ -144,6 +144,11 @@ function bestListed(list: SourceResult[]): SourceResult | null {
  */
 export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: CheckOptions): Promise<SubCheckResult> {
   const o = opts || {};
+  // a check that reaches the server also delivers what an earlier offline cycle could not: those finds are
+  // already marked seen on the phone, so nothing else would ever offer them again. Here rather than in
+  // checkSubscriptions, because the phone checks one subscription at a time (the page, «Проверить сейчас», RPC),
+  // and flushReports itself lets only one run be in flight
+  void flushReports(ctx);
   return runSearch(sub.query, ctx, sub.sources || undefined, o).then((out) => {
     const seen = seenKeys(sub.id);
     const base: SubCheckResult = { sub, findings: [], first: seen === null, answered: out.answered, failed: out.failed };
@@ -188,8 +193,10 @@ export function checkSubscription(ctx: SourceContext, sub: Subscription, opts?: 
       }
       const saved = base.findings.filter((f) => !lostEntry[seenEntry(f.result)]);
       // billing announces the stored ones in Telegram: one dropped release must not silence the whole batch,
-      // because the rest are already seen and would never be offered again
-      if (sub.notifyTelegram === true && saved.length) void reportFindings(ctx, sub, saved);
+      // because the rest are already seen and would never be offered again. The batch is put in the queue before
+      // the network answers, and a full storage makes room for it by dropping the oldest waiting notices - what
+      // a check found stays found either way, so nothing here changes which results count as seen
+      if (sub.notifyTelegram === true) void holdReport(ctx, sub, saved);
     }
     rememberSeen(sub.id, matched.map(seenEntry).filter((e) => !lostEntry[e]), out.answered);
     // the first check (and the first one after the flag was switched on) stores the best rank listed now, silently.

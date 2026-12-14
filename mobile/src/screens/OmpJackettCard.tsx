@@ -24,6 +24,7 @@ import {
   startTelegramLink,
 } from '../../../src/sources/ompJackett';
 import { phoneSourceContext } from '../searchContext';
+import { lastReportState, queuedReports, reportTick } from '../../../src/monitor/subsReport';
 import { TextField } from '../ui/TextField';
 import { askConfirm } from '../ui/confirm';
 import { billShown, formatPayAmount, paymentDate, paymentKind } from '../../../src/lib/accountBill';
@@ -215,6 +216,19 @@ export function OmpJackettCard() {
             {linkBusy ? t('sources.billing.linking') : t('sources.billing.linkTelegram')}
           </button>
         )}
+        {/* what became of the findings. Waiting is read from the queue itself: a batch is stored before the
+            request answers, so a page killed mid-send still shows what has not gone out. reportTick is read to
+            re-render when a send finishes while this screen is open */}
+        {(() => {
+          void reportTick.value;
+          const waiting = queuedReports();
+          const st = lastReportState();
+          if (waiting > 0) {
+            return <p class="m-small m-muted" data-tg-report>{t('sources.billing.tgNotSent', { n: waiting })}</p>;
+          }
+          if (!st) return null;
+          return <p class="m-small m-muted" data-tg-report>{t('sources.billing.tgSent', { n: st.n })}</p>;
+        })()}
       </div>
 
       {session ? (

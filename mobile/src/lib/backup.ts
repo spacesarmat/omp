@@ -160,6 +160,8 @@ export const NOT_BACKED_UP: string[] = [
   'tsp.subHold', // subscriptions paused by hand on this phone
   'tsp.subChecks', // times a manual check ran: rebuilt by the next checks
   'tsp.subLastCheck', // what the last manual check said: a day old and it is history, rebuilt by the next one
+  'tsp.subsReportQueue', // notices billing has not taken yet: they belong to this device's session, not to the other one
+  'tsp.subsReportState', // the last delivery attempt, shown on the account screen
   'tsp.subBest', // best release seen by a quality subscription: rebuilt by the next check
   'tsp.nowSkipMarks', // always skip recap and credits from the phone remote
   'tsp.remoteMode', // buttons or touchpad: per device

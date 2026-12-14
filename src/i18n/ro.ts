@@ -1156,6 +1156,8 @@ export const ro: typeof ru = {
       linked: "atașat · {id}",
       unlinkTelegram: "A dezlega",
       unlinking: "Mă dezleg…",
+      tgSent: "acceptat de server: {n}",
+      tgNotSent: "netrimis: {n}",
       telegramTitle: "Telegram",
       telegramHint: "Pentru a primi codul și a gestiona abonamentul în bot",
       codeFromLink: "Codul din link a fost introdus – apăsați „Conectare”",
