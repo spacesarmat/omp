@@ -7,7 +7,7 @@ The English translation covers the latest versions only; the full history (in Ru
 ## 0.30.5-beta.7
 
 - [phone] "Check now" no longer blames the sites when the check itself broke or the phone has no network: it now says what actually happened
-- [tech] If the phone's storage refused a find, that find is not marked seen and is not sent to Telegram: the next check finds it again, and "Check now" reports the broken write
+- [tech] If the phone's storage refused a find, that find is not marked seen and is not sent to Telegram: the next check finds it again. "Check now" says the check did not finish, and the log names the key storage would not take
 - [tech] Desktop builds are paused: a pull request that changes the shared UI (`src`, `mobile`, `design`) no longer runs the smoke matrix on Windows, macOS and Linux - only when desktop itself, its lockfiles or the workflow change. Push to main, tags and a manual run still build the whole matrix
 - [tech] A refused storage write stopped being invisible: `saveJson` returns its status, and a key the storage would not take is logged once (`warn`) - it is now visible what will not survive a restart
 - [phone] The result of a manual subscription check stays visible: leave the screen while it runs and coming back shows what it found or why it failed. Afterwards the button reads "Check again"
