@@ -8,6 +8,7 @@ import { activeServer, client, serverHost } from '../../../src/store/servers';
 import { activeTv } from '../tv/tvStore';
 import { tvState } from '../tv/tvClient';
 import { tvSearchOn, setTvSearch } from '../tv/phoneRpc';
+import { publicSearchEnabled } from '../../../src/storeMode';
 import { tvOmpVersions, tvNeedsUpdate, tvOpensUpdate, openUpdateOnTv, type TvOmp } from '../tv/tvUpdate';
 import { errorMessage } from '../../../src/api/http';
 import { settings, updateSettings } from '../../../src/store/settings';
@@ -655,7 +656,8 @@ export function Settings() {
     sync: rowOn([t('settings.syncTitle'), t('settings.syncLast', { when: '' }), t('settings.syncLocal'), t('settings.syncNever')].join(' ')),
     invite: rowOn(t('invite.title')),
     tv: rowOn([t('history.tv'), tvLine].join(' ')),
-    tvSearch: rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
+    // the store build has no tracker search server for the TV, so there is nothing to switch here
+    tvSearch: publicSearchEnabled() && rowOn([t('settings.tvSearch'), t('settings.tvSearchHint'), t('settings.tvSearchOff')].join(' ')),
     install: rowOn(t('install.assistant.title')),
     watchFrom: rowOn([t('settings.watchFrom'), whereLine].join(' ')),
     phone: rowOn([t('settings.phoneServer'), t('sources.flare.works'), t('settings.localNotDownloaded'), t('settings.localStopped')].join(' ')),

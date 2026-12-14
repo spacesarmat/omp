@@ -216,6 +216,10 @@ jobs:
           cp "$OUT/"*armeabi-v7a*.apk "build/OMP-${VERSION}-armv7.apk"
           cp "$OUT/"*armeabi-v7a*.apk "build/OMP-${VERSION}-armeabi-v7a.apk"
           # RuStore channel: no REQUEST_INSTALL_PACKAGES, self-install disabled; uploaded to the store below.
+          # The web bundle is swapped for the store variant first (npm run android:sync-store builds
+          # dist-mobile-store with __STORE_BUILD__=true and syncs it), otherwise this APK would be the sideload
+          # app with a different manifest: tracker search and the in-app installer would still be in it.
+          npm run android:sync-store
           (cd android && ./gradlew --build-cache --parallel -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64 assembleRustoreRelease --stacktrace) || { df -h /; exit 1; }
           ROUT=android/app/build/outputs/apk/rustore/release
           cp "$ROUT/"*universal*.apk "build/OMP-${VERSION}-rustore.apk"

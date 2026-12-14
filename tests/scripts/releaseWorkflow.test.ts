@@ -101,6 +101,21 @@ describe('CI workflow', () => {
     expect(gradle).toContain('universalApk = false');
     expect(gradle).not.toContain('taskGraph.whenReady');
   });
+
+  it('packs the store web bundle into the RuStore APK, not the sideload one', () => {
+    const release = readFileSync('.github/workflows/release.yml', 'utf8');
+    const sync = release.indexOf('npm run android:sync-store');
+    const rustore = release.indexOf('assembleRustoreRelease');
+    const sideload = release.indexOf('assembleSideloadRelease');
+    expect(sync).toBeGreaterThan(-1);
+    // the sideload APK is assembled from the regular dist first, only then are the assets replaced for the store one
+    expect(sideload).toBeLessThan(sync);
+    expect(sync).toBeLessThan(rustore);
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: { [k: string]: string } };
+    expect(pkg.scripts['android:sync-store']).toContain('build:mobile-store');
+    expect(pkg.scripts['android:sync-store']).toContain('cap-store-sync.mjs');
+    expect(pkg.scripts['android:sync-store']).not.toContain('npm run build:mobile ');
+  });
 });
 
 describe('desktop workflow scope', () => {

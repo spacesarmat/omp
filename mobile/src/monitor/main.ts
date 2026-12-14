@@ -37,4 +37,9 @@ if (host && !STORE_BUILD) {
     // the poster lookup of «Добавить» in the app
     afterAdd: (_c, t, title) => (client.value ? rememberAdded(client.value, t, title) : Promise.resolve('')),
   })).then(flushLog, flushLog);
+} else if (host) {
+  // Android holds this WebView until the page reports or its deadline passes (three minutes). A run that was
+  // already scheduled by an older build, or started before the store flag was baked in, must release it at once
+  // instead of sitting there: report an empty check, without searching anything.
+  host.finish({ at: Date.now(), kind: 'check', found: 0, notified: 0, answered: 0, asked: 0, subs: 0, skipped: 0, feed: false });
 }

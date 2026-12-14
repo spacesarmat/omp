@@ -67,6 +67,7 @@ import { applySeedRound, watchSeedVerify, type SeedMeasure } from '../../../src/
 import { filterByKind, getKindFilter, releaseKind, searchModeForKind, setKindFilter, type KindFilter } from '../../../src/lib/releaseKind';
 import { kindFilterOptions } from '../../../src/sources/releaseRow';
 import { TextField } from '../ui/TextField';
+import { STORE_BUILD } from '../../../src/storeMode';
 
 export { groupSameTitles };
 
@@ -288,9 +289,11 @@ export function Add({
   // a link or a ready tracker query is for «Источники»; else the tab asked for, else the one used last
   // the route's fields choose only the first tab of the entry
   const [scope, setScopeState] = useState<SearchScope>(
-    () => (entry && entryScopes.get(entry)) || (link || run || initialQuery ? 'sources' : askedScope || lastScope),
+    () => (STORE_BUILD ? 'mine' : (entry && entryScopes.get(entry)) || (link || run || initialQuery ? 'sources' : askedScope || lastScope)),
   );
   const setScope = (v: SearchScope) => {
+    // in the store build this screen searches the user's own server only: the other tabs are neither opened nor remembered
+    if (STORE_BUILD && v !== 'mine') return;
     lastScope = v;
     if (entry) entryScopes.set(entry, v);
     setScopeState(v);
@@ -793,7 +796,8 @@ export function Add({
       <ScreenHeader title={t('nav.search')}>
         <TvChip />
       </ScreenHeader>
-      {/* one search: the field is shared by the three tabs */}
+      {/* one search: the field is shared by the three tabs; the store build has the local one only */}
+      {!STORE_BUILD && (
       <div class="m-seg m-search-scopes" role="tablist" aria-label={t('nav.searchScopes')}>
         {SCOPES.map((o) => (
           <button
@@ -810,6 +814,7 @@ export function Add({
           </button>
         ))}
       </div>
+      )}
       <div
         onBlur={(e) => {
           const next = e.relatedTarget as Node | null;
@@ -832,7 +837,13 @@ export function Add({
           <Icon d={SEARCH} size={18} />
         </button>
       </form>
-      {scope === 'mine' && <SearchMine query={query} onCatalog={() => setScope('catalog')} onSources={() => toSources(query)} />}
+      {scope === 'mine' && (
+        <SearchMine
+          query={query}
+          onCatalog={STORE_BUILD ? undefined : () => setScope('catalog')}
+          onSources={STORE_BUILD ? undefined : () => toSources(query)}
+        />
+      )}
       {scope === 'catalog' && <CatalogResults text={query} onTrackers={toSources} />}
       {scope === 'sources' && fieldOn && query.trim().length >= 2 && (
         <SearchSuggest query={query} onPick={(item: CatalogTitle) => {

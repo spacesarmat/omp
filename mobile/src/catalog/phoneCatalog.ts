@@ -10,6 +10,7 @@ import type { Key } from '../../../src/i18n';
 import { setCatalogProvider } from '../../../src/catalog/activeCatalog';
 import { phoneSourceContext } from '../searchContext';
 import { LOCAL_URL, localServer } from '../server/localServer';
+import { STORE_BUILD } from '../../../src/storeMode';
 import { TorrServerClient } from '../../../src/api/torrserver';
 
 export type CatalogMode = 'mine' | 'discover';
@@ -18,9 +19,12 @@ const MODE_KEY = 'tsp.catalogMode';
 
 const isMode = (v: unknown): v is CatalogMode => v === 'mine' || v === 'discover';
 
-export const catalogMode = signal<CatalogMode>(loadJson<CatalogMode>(MODE_KEY, 'mine', isMode));
+// «Обзор» is TMDB discovery, which the store rules do not allow here: a mode that arrived from a backup or from
+// another device (the setting is synced) still opens the user's own catalogue.
+export const catalogMode = signal<CatalogMode>(STORE_BUILD ? 'mine' : loadJson<CatalogMode>(MODE_KEY, 'mine', isMode));
 
 export function setCatalogMode(m: CatalogMode): void {
+  if (STORE_BUILD && m !== 'mine') return;
   catalogMode.value = m;
   saveJson(MODE_KEY, m);
 }
