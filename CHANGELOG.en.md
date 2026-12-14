@@ -7,7 +7,7 @@ The English translation covers the latest versions only; the full history (in Ru
 ## 0.30.5-beta.8
 
 - [phone] Settings have a "Privacy policy" row: it is always visible and opens the Russian page (in every other interface language the English one). The policy itself now has sections on data categories with purposes and retention terms and on how to delete your data - without them the store rejected the version
-- [phone] The "Sync" switch in Settings now does what it says: before, it only stopped exchanging saved lists, while the film title and the playback position kept going to the server on every view. With sync off they are neither sent nor requested; local progress and TorrServer marks work as before
+- [phone] The "Sync" switch in Settings now does what it says: before, it only stopped exchanging saved lists, while the server copy of progress - the film or series title and the position - kept going to the server on every view. With sync off that copy is neither sent nor requested; local progress and TorrServer marks work as before. The separate "Help rank releases" switch stays as it is: it covers the viewing statistics OMP apps use to compare releases
 - [tech] The phone has a store build (`npm run android:sync-store`, flag `__STORE_BUILD__`): without the News tab, tracker screens, subscriptions, TorrServer download and in-app APK install; search stays limited to the user's own library, and the user's series and files keep opening - for publishing in a store that forbids those functions. Regular builds are unchanged
 
 ## 0.30.5-beta.7
