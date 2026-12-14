@@ -1,7 +1,7 @@
 // Check committed store files against the fixture of the release that published each channel.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { androidVersionCode, compareVersionsDesc, parseReleaseTag, pickChannelVersions, renderRelease } from './lib.mjs';
+import { compareVersionsDesc, expectedChangelogs, parseReleaseTag, pickChannelVersions, renderRelease } from './lib.mjs';
 
 const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
@@ -24,30 +24,23 @@ const changelog = read('CHANGELOG.md');
 const changelogEn = read('CHANGELOG.en.md');
 // Which version each channel carries right now, read from the committed files. A re-run of an older tag
 // (workflow_dispatch allows it) publishes that version even when a newer fixture already exists, so the
-// validator has to follow the branch, not the highest version.
+// validator has to follow the branch, not the highest version. Android is deliberately not read from disk:
+// its changelogs are expected from the fixtures, otherwise deleting the newest file would hide the gap.
 const cask = readOr('packaging/homebrew/Casks/omp.rb').match(/version\s+"([^"]+)"/);
 const snap = readOr('packaging/snap/snapcraft.yaml').match(/^version:\s*'([^']+)'/m);
-const codes = new Set(
-  (existsSync(join(root, 'fastlane/metadata/android/en-US/changelogs'))
-    ? readdirSync(join(root, 'fastlane/metadata/android/en-US/changelogs'))
-    : []
-  ).map((name) => name.replace(/\.txt$/, '')),
-);
-const tagVersion = (fixture) => parseReleaseTag(fixture.tag || '').version;
-const androidVersion = fixtures
-  .filter((f) => codes.has(String(androidVersionCode(tagVersion(f)))))
-  .map(tagVersion)
-  .sort(compareVersionsDesc)[0] || '';
 const disk = {
   windows: [...wingetDirs].sort(compareVersionsDesc)[0] || '',
   macos: cask ? cask[1] : '',
   linux: snap ? snap[1] : '',
-  android: androidVersion,
 };
 const picks = pickChannelVersions(fixtures, (fixture) => renderRelease({ release: fixture, changelog, changelogEn }), disk);
 const bad = [];
 for (const channel of Object.keys(picks)) {
   if (!picks[channel].version) bad.push(`no fixture provides ${channel} manifests`);
+}
+// every published stable release keeps its fastlane changelog in the tree
+for (const path of expectedChangelogs(fixtures)) {
+  if (!existsSync(join(root, path))) bad.push(`missing ${path}`);
 }
 // a second winget directory means the previous release was not pruned
 for (const dir of wingetDirs) {
@@ -117,7 +110,7 @@ for (const path of textFiles) {
 }
 
 if (bad.length) {
-  console.error(bad.join('\n'));
+  console.error([...new Set(bad)].join('\n'));
   process.exit(1);
 }
 console.log('stores ok');

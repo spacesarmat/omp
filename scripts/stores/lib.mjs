@@ -531,6 +531,21 @@ export function compareVersionsDesc(a, b) {
 }
 
 /**
+ * Fastlane changelog files every published stable release keeps in the tree. Expected from the fixtures, not
+ * from the files being checked: otherwise deleting the newest changelog hides the gap instead of failing.
+ */
+export function expectedChangelogs(fixtures = []) {
+  const out = [];
+  for (const fixture of fixtures || []) {
+    const parsed = parseReleaseTag(fixture.tag || '');
+    if (!parsed.stable || !parsed.version) continue;
+    const code = String(androidVersionCode(parsed.version));
+    for (const locale of ['en-US', 'ru-RU']) out.push(`fastlane/metadata/android/${locale}/changelogs/${code}.txt`);
+  }
+  return out;
+}
+
+/**
  * Which release each committed channel must match. Channels are published independently - a release without a
  * Windows installer updates Linux and macOS only - so one version for the whole tree is wrong: the validator
  * would compare fresh Linux manifests against the last Windows fixture and report drift.

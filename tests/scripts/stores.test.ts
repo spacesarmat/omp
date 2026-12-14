@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 // @ts-ignore plain .mjs script
-import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pickChannelVersions, pruneVersionDirs, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
+import { androidVersionCode, channelSkip, expectedChangelogs, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pickChannelVersions, pruneVersionDirs, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
 
 const releaseYml = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n');
 const desktopYml = readFileSync('.github/workflows/desktop.yml', 'utf8').replace(/\r\n/g, '\n');
@@ -192,6 +192,24 @@ describe('partial releases keep the channels they cannot publish', () => {
     expect(pickChannelVersions([older, newer], render, { windows: '9.9.9' }).windows.version).toBe('0.30.4');
     // channels may sit on different versions after a partial release
     expect(pickChannelVersions([older, newer], render, { windows: '0.30.0', linux: '0.30.4' }).windows.version).toBe('0.30.0');
+  });
+
+  it('expects the Android changelog of every stable fixture, not of what is on disk', () => {
+    const older = at(v030, '0.30.0');
+    const newer = at(v030, '0.30.4');
+    const beta = { ...at(v030, '0.30.6-beta.1'), prerelease: true };
+    const paths = expectedChangelogs([older, newer, beta]);
+    // both locales of both stable releases; a beta has no fastlane changelog of its own
+    expect(paths).toEqual([
+      'fastlane/metadata/android/en-US/changelogs/300099.txt',
+      'fastlane/metadata/android/ru-RU/changelogs/300099.txt',
+      'fastlane/metadata/android/en-US/changelogs/300499.txt',
+      'fastlane/metadata/android/ru-RU/changelogs/300499.txt',
+    ]);
+    // deleting the newest file therefore still names it: the check cannot be silenced by removing it
+    expect(paths).toContain('fastlane/metadata/android/en-US/changelogs/300499.txt');
+    expect(expectedChangelogs([beta])).toEqual([]);
+    expect(expectedChangelogs([])).toEqual([]);
   });
 });
 
