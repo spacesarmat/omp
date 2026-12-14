@@ -1092,24 +1092,31 @@ describe('Library tile names', () => {
   beforeEach(() => resetMovieNames());
   afterEach(() => resetMovieNames());
 
+  // a scene-style release name: its short title differs from the raw one, so both halves of the rule show
+  const FILM: Torrent[] = [
+    { hash: 'f1', title: 'Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.Atmos', category: 'movie', stat: 3, torrent_size: 1024 ** 3, timestamp: 5 },
+  ];
+  const tileText = () => Array.from(el.querySelectorAll('button')).map((b) => b.textContent || '').join('\n');
+
   it('a film matched once is named by TMDB on the tile, not by its release file', async () => {
     setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
-    listSpy.mockResolvedValue({ items: T });
-    torrents.value = T;
-    // a title the release line does not contain: only a saved TMDB match can put it on the tile
-    rememberMovie('h2', { id: 550, title: 'Тихий сигнал: Пробуждение', year: 2026 });
+    listSpy.mockResolvedValue(FILM);
+    torrents.value = FILM;
+    rememberMovie('f1', { id: 693, title: 'Дюна: Часть вторая', year: 2024 });
     mount();
     await flush();
-    expect(el.textContent).toContain('Тихий сигнал: Пробуждение');
-    expect(el.textContent).not.toContain('Тихий сигнал 2160p');
+    expect(tileText()).toContain('Дюна: Часть вторая');
+    expect(tileText()).not.toContain('Dune.Part.Two');
   });
 
-  it('a film nobody matched yet keeps the short release title, not a file name', async () => {
+  it('a film nobody matched yet keeps the short release title, not the raw tracker name', async () => {
     setActiveServer(addServer({ url: 'http://127.0.0.1:8090' }).id);
-    listSpy.mockResolvedValue({ items: T });
-    torrents.value = T;
+    listSpy.mockResolvedValue(FILM);
+    torrents.value = FILM;
     mount();
     await flush();
-    expect(el.textContent).toContain('Neon Rivers');
+    expect(tileText()).toContain('Dune Part Two');
+    expect(tileText()).not.toContain('Dune.Part.Two');
+    expect(tileText()).not.toContain('WEB-DL');
   });
 });
