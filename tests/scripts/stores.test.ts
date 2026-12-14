@@ -2,13 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 // @ts-ignore plain .mjs script
-import { androidVersionCode, channelSkip, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
+import { androidVersionCode, channelSkip, expectedChangelogs, fastlaneChangelog, matchingFixtures, parseReleaseTag, planRelease, pickChannelVersions, pruneVersionDirs, releaseFixture, renderRelease, userBullets } from '../../scripts/stores/lib.mjs';
 
 const releaseYml = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n');
 const desktopYml = readFileSync('.github/workflows/desktop.yml', 'utf8').replace(/\r\n/g, '\n');
 const storesYml = readFileSync('.github/workflows/stores.yml', 'utf8').replace(/\r\n/g, '\n');
 
 const v030 = JSON.parse(readFileSync('tests/fixtures/stores/0.30.0.json', 'utf8'));
+
+// a fixture has no version field: the tag carries it, and so do the asset names the plan looks up
+const at = (release: typeof v030, version: string) => ({
+  ...release,
+  tag: `v${version}`,
+  assets: release.assets.map((asset: { name: string }) => ({ ...asset, name: asset.name.replace(/0\.30\.0/, version) })),
+});
 
 describe('parseReleaseTag', () => {
   it('accepts a stable v tag and a stable desktop tag', () => {
@@ -87,15 +94,122 @@ describe('planRelease', () => {
     expect(plan.files['fastlane/metadata/android/ru-RU/changelogs/300099.txt']).toContain('Phone line');
   });
 
-  it('skips a beta and a stable release that has no Windows installer yet', () => {
+  it('skips a beta', () => {
     expect(planRelease({ ...v030, tag: 'v0.30.1-beta.1', prerelease: true }).skip).toMatch(/stable/);
-    const partial = {
-      ...v030,
-      assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')),
-    };
-    const plan = planRelease(partial);
-    expect(plan.skip).toMatch(/setup.exe/);
+  });
+
+  it('plans the channels whose asset exists instead of cancelling them all', () => {
+    // desktop.yml can leave the macOS job out (hosted runners are switched off), and a release can also be
+    // published before the Windows installer lands
+    const noMac = { ...v030, assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('.dmg')) };
+    const macLinux = planRelease(noMac, { changelog: '', changelogEn: '' });
+    expect(macLinux.skip).toBe('');
+    expect(macLinux.platforms).toEqual({ windows: true, macos: false, linux: true });
+    expect(macLinux.files['bucket/omp.json']).toBeTruthy();
+    expect(macLinux.files['packaging/snap/snapcraft.yaml']).toBeTruthy();
+    expect(macLinux.files['packaging/homebrew/Casks/omp.rb']).toBeUndefined();
+    expect(macLinux.files['fastlane/metadata/android/en-US/changelogs/300099.txt']).toBeTruthy();
+
+    const noSetup = { ...v030, assets: v030.assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')) };
+    const macLinuxOnly = planRelease(noSetup, { changelog: '', changelogEn: '' });
+    expect(macLinuxOnly.skip).toBe('');
+    expect(macLinuxOnly.platforms).toEqual({ windows: false, macos: true, linux: true });
+    expect(macLinuxOnly.files['packaging/homebrew/Casks/omp.rb']).toBeTruthy();
+    expect(macLinuxOnly.files['bucket/omp.json']).toBeUndefined();
+    expect(Object.keys(macLinuxOnly.files).some((f) => f.includes('/winget/'))).toBe(false);
+  });
+
+  it('skips a stable release without any desktop artifact', () => {
+    const plan = planRelease({ ...v030, assets: [] });
+    expect(plan.skip).toMatch(/missing/);
     expect(plan.files).toEqual({});
+    expect(plan.platforms).toEqual({ windows: false, macos: false, linux: false });
+  });
+
+  it('gates every store job on the platform it publishes', () => {
+    const yml = storesYml.replace(/\r\n/g, '\n');
+    const gate = (job: string, flag: string) => {
+      const at = yml.indexOf(`  ${job}:\n`);
+      expect(at, job).toBeGreaterThan(-1);
+      expect(yml.slice(at, at + 200), job).toContain(`needs.update.outputs.${flag} == 'true'`);
+    };
+    gate('winget', 'windows');
+    gate('scoop-bucket', 'windows');
+    gate('homebrew-tap', 'macos');
+    gate('snap', 'linux');
+    gate('flathub', 'linux');
+    expect(yml).toContain('windows: ${{ steps.plan.outputs.windows }}');
+    expect(yml).toContain('macos: ${{ steps.plan.outputs.macos }}');
+    expect(yml).toContain('linux: ${{ steps.plan.outputs.linux }}');
+  });
+});
+
+describe('partial releases keep the channels they cannot publish', () => {
+  it('prunes old version directories only for a channel that published', () => {
+    const plan = { platforms: { windows: true, macos: false, linux: true } };
+    expect(pruneVersionDirs(plan, ['0.30.4', '0.30.5'], '0.30.5', 'windows')).toEqual(['0.30.4']);
+    expect(pruneVersionDirs(plan, ['0.30.4', '0.30.5'], '0.30.5', 'macos')).toEqual([]);
+    // no Windows installer means the current WinGet manifests stay: deleting them would break the store PR
+    expect(pruneVersionDirs({ platforms: { windows: false, macos: true, linux: true } }, ['0.30.4'], '0.30.5', 'windows')).toEqual([]);
+    expect(pruneVersionDirs(null, ['0.30.4'], '0.30.5', 'windows')).toEqual([]);
+  });
+
+  it('picks the version of every channel from the newest fixture that published it', () => {
+    const windowsRelease = at(v030, '0.30.4');
+    const linuxOnlyRelease = {
+      ...at(v030, '0.30.5'),
+      assets: at(v030, '0.30.5').assets.filter((asset: { name: string }) => !asset.name.endsWith('-setup.exe')),
+    };
+    const beta = { ...at(v030, '0.30.6-beta.1'), prerelease: true };
+    const render = (fixture: typeof v030) => renderRelease({ release: fixture, changelog: '', changelogEn: '' });
+    const picks = pickChannelVersions([windowsRelease, linuxOnlyRelease, beta], render);
+    // Windows stayed on the release that had an installer, Linux moved to the newer one that had none
+    expect(picks.windows.version).toBe('0.30.4');
+    expect(picks.linux.version).toBe('0.30.5');
+    expect(picks.macos.version).toBe('0.30.5');
+    expect(picks.android.version).toBe('0.30.5');
+    expect(Object.keys(picks.windows.files).every((p) => p.includes('/winget/') || p === 'bucket/omp.json')).toBe(true);
+    expect(picks.windows.files['packaging/flatpak/com.spacesarmat.omp.desktop.yml']).toBeUndefined();
+    expect(picks.linux.files['packaging/snap/snapcraft.yaml']).toBeTruthy();
+    // a beta publishes nothing
+    expect(pickChannelVersions([beta], render).windows.version).toBe('');
+    expect(pickChannelVersions([], render).linux).toEqual({ version: '', files: {} });
+  });
+  it('follows the version on disk when an older tag is published again', () => {
+    const older = at(v030, '0.30.0');
+    const newer = at(v030, '0.30.4');
+    const render = (fixture: typeof v030) => renderRelease({ release: fixture, changelog: '', changelogEn: '' });
+    // stores.yml allows a re-run of an old tag: the branch then carries that version, not the newest one
+    const again = pickChannelVersions([older, newer], render, {
+      windows: '0.30.0', macos: '0.30.0', linux: '0.30.0', android: '0.30.0',
+    });
+    expect(again.windows.version).toBe('0.30.0');
+    expect(again.linux.version).toBe('0.30.0');
+    expect(again.macos.version).toBe('0.30.0');
+    // no hint - the newest fixture that published the channel wins
+    expect(pickChannelVersions([older, newer], render).windows.version).toBe('0.30.4');
+    // a hint for a version that publishes this channel nowhere falls back to the newest
+    expect(pickChannelVersions([older, newer], render, { windows: '9.9.9' }).windows.version).toBe('0.30.4');
+    // channels may sit on different versions after a partial release
+    expect(pickChannelVersions([older, newer], render, { windows: '0.30.0', linux: '0.30.4' }).windows.version).toBe('0.30.0');
+  });
+
+  it('expects the Android changelog of every stable fixture, not of what is on disk', () => {
+    const older = at(v030, '0.30.0');
+    const newer = at(v030, '0.30.4');
+    const beta = { ...at(v030, '0.30.6-beta.1'), prerelease: true };
+    const paths = expectedChangelogs([older, newer, beta]);
+    // both locales of both stable releases; a beta has no fastlane changelog of its own
+    expect(paths).toEqual([
+      'fastlane/metadata/android/en-US/changelogs/300099.txt',
+      'fastlane/metadata/android/ru-RU/changelogs/300099.txt',
+      'fastlane/metadata/android/en-US/changelogs/300499.txt',
+      'fastlane/metadata/android/ru-RU/changelogs/300499.txt',
+    ]);
+    // deleting the newest file therefore still names it: the check cannot be silenced by removing it
+    expect(paths).toContain('fastlane/metadata/android/en-US/changelogs/300499.txt');
+    expect(expectedChangelogs([beta])).toEqual([]);
+    expect(expectedChangelogs([])).toEqual([]);
   });
 });
 

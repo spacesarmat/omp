@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { planRelease, parseReleaseTag, releaseFixture } from './lib.mjs';
+import { planRelease, parseReleaseTag, pruneVersionDirs, releaseFixture } from './lib.mjs';
 
 function out(key, value) {
   const file = process.env.GITHUB_OUTPUT;
@@ -21,6 +21,9 @@ out('version', parsed.version);
 if (!parsed.stable) {
   console.log(`::notice::${tag || '(empty)'} is not a stable release. Store update skipped.`);
   out('desktop', 'false');
+  out('windows', 'false');
+  out('macos', 'false');
+  out('linux', 'false');
   process.exit(0);
 }
 
@@ -45,6 +48,11 @@ try {
   changelogEn = '';
 }
 const plan = planRelease(release, { changelog, changelogEn });
+// Each store job is gated on the platform it publishes: a release without macOS artifacts must still update
+// winget, Scoop, Flatpak and Snap (desktop.yml can leave the macOS job out while the hosted runners are off).
+out('windows', String(Boolean(plan.platforms && plan.platforms.windows)));
+out('macos', String(Boolean(plan.platforms && plan.platforms.macos)));
+out('linux', String(Boolean(plan.platforms && plan.platforms.linux)));
 if (plan.skip) {
   console.log(`::notice::${plan.skip}`);
   out('desktop', 'false');
@@ -85,8 +93,10 @@ if (existsSync(fixtureDir)) {
 }
 const wingetRoot = 'packaging/winget/manifests/s/Spacesarmat/OMP';
 if (existsSync(wingetRoot)) {
-  for (const name of readdirSync(wingetRoot)) {
-    if (name !== plan.version) rmSync(join(wingetRoot, name), { recursive: true, force: true });
+  // a release without a Windows installer keeps the current WinGet manifests: pruning them would delete the
+  // last working Windows manifests and leave the store PR broken
+  for (const name of pruneVersionDirs(plan, readdirSync(wingetRoot), plan.version, 'windows')) {
+    rmSync(join(wingetRoot, name), { recursive: true, force: true });
   }
 }
 

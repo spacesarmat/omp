@@ -1,27 +1,52 @@
-// Check committed store files against the fixture for the winget version on disk.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+// Check committed store files against the fixture of the release that published each channel.
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { matchingFixtures, renderRelease } from './lib.mjs';
+import { compareVersionsDesc, expectedChangelogs, parseReleaseTag, pickChannelVersions, renderRelease } from './lib.mjs';
 
 const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');
+const readOr = (path) => {
+  try {
+    return read(path);
+  } catch {
+    return '';
+  }
+};
 
 const wingetRoot = 'packaging/winget/manifests/s/Spacesarmat/OMP';
-const versions = readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory());
+const wingetDirs = existsSync(join(root, wingetRoot))
+  ? readdirSync(join(root, wingetRoot)).filter((name) => statSync(join(root, wingetRoot, name)).isDirectory())
+  : [];
 const fixtures = readdirSync(join(root, 'tests/fixtures/stores'))
   .filter((name) => name.endsWith('.json'))
   .map((name) => JSON.parse(read(`tests/fixtures/stores/${name}`)));
-const matches = versions.length === 1 ? matchingFixtures(fixtures, versions[0]) : [];
-const files = matches.length === 1
-  ? renderRelease({
-    release: matches[0],
-    changelog: read('CHANGELOG.md'),
-    changelogEn: read('CHANGELOG.en.md'),
-  })
-  : {};
+const changelog = read('CHANGELOG.md');
+const changelogEn = read('CHANGELOG.en.md');
+// Which version each channel carries right now, read from the committed files. A re-run of an older tag
+// (workflow_dispatch allows it) publishes that version even when a newer fixture already exists, so the
+// validator has to follow the branch, not the highest version. Android is deliberately not read from disk:
+// its changelogs are expected from the fixtures, otherwise deleting the newest file would hide the gap.
+const cask = readOr('packaging/homebrew/Casks/omp.rb').match(/version\s+"([^"]+)"/);
+const snap = readOr('packaging/snap/snapcraft.yaml').match(/^version:\s*'([^']+)'/m);
+const disk = {
+  windows: [...wingetDirs].sort(compareVersionsDesc)[0] || '',
+  macos: cask ? cask[1] : '',
+  linux: snap ? snap[1] : '',
+};
+const picks = pickChannelVersions(fixtures, (fixture) => renderRelease({ release: fixture, changelog, changelogEn }), disk);
 const bad = [];
-if (versions.length !== 1) bad.push(`expected one winget version, found ${versions.join(', ') || 'none'}`);
-if (matches.length !== 1) bad.push(`expected one fixture for ${versions[0] || 'the winget version'}, found ${matches.length}`);
+for (const channel of Object.keys(picks)) {
+  if (!picks[channel].version) bad.push(`no fixture provides ${channel} manifests`);
+}
+// every published stable release keeps its fastlane changelog in the tree
+for (const path of expectedChangelogs(fixtures)) {
+  if (!existsSync(join(root, path))) bad.push(`missing ${path}`);
+}
+// a second winget directory means the previous release was not pruned
+for (const dir of wingetDirs) {
+  if (picks.windows.version && dir !== picks.windows.version) bad.push(`stale winget directory ${dir}`);
+}
+const files = Object.fromEntries(Object.values(picks).flatMap((p) => Object.entries(p.files)));
 for (const [path, body] of Object.entries(files)) {
   let onDisk = '';
   try {
@@ -85,7 +110,7 @@ for (const path of textFiles) {
 }
 
 if (bad.length) {
-  console.error(bad.join('\n'));
+  console.error([...new Set(bad)].join('\n'));
   process.exit(1);
 }
 console.log('stores ok');

@@ -45,7 +45,29 @@ jobs:
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
       rust: ${{ steps.filter.outputs.rust }}
+      # One switch for the smoke matrix and for the macOS packaging job. GitHub does not allow the `env`
+      # context in a job-level `if`, so the flag is published as a job output instead of a workflow env.
+      macos: ${{ steps.macos.outputs.macos }}
+      smoke_os: ${{ steps.macos.outputs.smoke_os }}
     steps:
+      # Hosted macOS runners are switched off for now: a job there waits ~15 minutes in the queue and is taken
+      # as cancelled with zero executed steps (seen on #613, #614, #615 and on main pushes, 2026-12-14; a second
+      # attempt does pass, so it is the queue, not the build). Desktop releases are paused anyway.
+      # Set MACOS_RUNNERS to 'true' to bring macos-latest back into the matrix and the packaging job.
+      - name: macOS runners switch
+        id: macos
+        shell: bash
+        env:
+          MACOS_RUNNERS: 'false'
+        run: |
+          set -eu
+          if [ "$MACOS_RUNNERS" = "true" ]; then
+            echo 'macos=true' >> "$GITHUB_OUTPUT"
+            echo 'smoke_os=["windows-latest","macos-latest","ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'macos=false' >> "$GITHUB_OUTPUT"
+            echo 'smoke_os=["windows-latest","ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'pull_request'
         with:
@@ -77,7 +99,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # the list comes from the macOS runners switch in the changes job (windows + ubuntu while it is off)
+        os: ${{ fromJSON(needs.changes.outputs.smoke_os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Skip unchanged desktop paths
@@ -339,8 +362,8 @@ jobs:
           }
 
   package-macos:
-    needs: smoke
-    if: ${{ !cancelled() && needs.smoke.result == 'success' && github.event_name != 'pull_request' && github.event.inputs.smoke_only != 'true' }}
+    needs: [changes, smoke]
+    if: ${{ !cancelled() && needs.changes.outputs.macos == 'true' && needs.smoke.result == 'success' && github.event_name != 'pull_request' && github.event.inputs.smoke_only != 'true' }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -608,7 +631,8 @@ jobs:
   # A missing stores workflow on main is a notice. This job does not fail the desktop publish.
   queue-stores:
     needs: [package-windows, package-macos, package-linux]
-    if: ${{ !cancelled() && github.event.inputs.publish == 'true' && needs.package-windows.result == 'success' && needs.package-macos.result == 'success' && needs.package-linux.result == 'success' }}
+    # package-macos is skipped while MACOS_RUNNERS is false, so its absence must not hold up the store queue
+    if: ${{ !cancelled() && github.event.inputs.publish == 'true' && needs.package-windows.result == 'success' && (needs.package-macos.result == 'success' || needs.package-macos.result == 'skipped') && needs.package-linux.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

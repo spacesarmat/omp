@@ -402,7 +402,7 @@ export function planRelease(release, extras = {}) {
   const parsed = parseReleaseTag(tag);
   const prerelease = Boolean(release.prerelease || release.isPrerelease);
   if (prerelease || !parsed.stable) {
-    return { skip: `not a stable release: ${tag}`, version: parsed.version, tag, files: {} };
+    return { skip: `not a stable release: ${tag}`, version: parsed.version, tag, files: {}, platforms: { windows: false, macos: false, linux: false } };
   }
   const version = parsed.version;
   const assets = byName(release.assets);
@@ -413,30 +413,38 @@ export function planRelease(release, extras = {}) {
     deb: assetName(version, 'linux-x64.deb'),
     appimage: assetName(version, 'linux-x64.AppImage'),
   };
-  const missing = Object.values(names).filter((name) => !assets.has(name));
-  if (missing.length) {
-    return { skip: `missing ${missing.join(', ')}`, version, tag: parsed.tag, files: {} };
-  }
-  const debSize = Number(assets.get(names.deb).size);
-  if (!Number.isFinite(debSize) || debSize <= 0) {
-    return { skip: `missing size for ${names.deb}`, version, tag: parsed.tag, files: {} };
-  }
   const setup = assets.get(names.setup);
+  const dmgArm = assets.get(names.dmgArm);
+  const dmgIntel = assets.get(names.dmgIntel);
   const deb = assets.get(names.deb);
+  const debSize = deb ? Number(deb.size) : 0;
+  // Each channel is planned from its own asset. desktop.yml can leave the macOS job out entirely (the hosted
+  // runners are switched off), and that must not cancel the Windows and Linux updates: only a release without
+  // any desktop artifact at all is skipped.
+  const platforms = {
+    windows: Boolean(setup),
+    macos: Boolean(dmgArm && dmgIntel),
+    linux: Boolean(deb && Number.isFinite(debSize) && debSize > 0),
+  };
+  if (!platforms.windows && !platforms.macos && !platforms.linux) {
+    const missing = Object.values(names).filter((name) => !assets.has(name));
+    return { skip: `missing ${missing.join(', ')}`, version, tag: parsed.tag, files: {}, platforms };
+  }
   const date = releaseDate(release.publishedAt);
   const wingetDir = `packaging/winget/manifests/s/Spacesarmat/OMP/${version}`;
   const code = String(androidVersionCode(version));
   const ruLog = fastlaneChangelog(extras.changelog || '', version);
   const enLog = fastlaneChangelog(extras.changelogEn || '', version);
-  const files = {
-    [`${wingetDir}/Spacesarmat.OMP.yaml`]: wingetVersion(version),
-    [`${wingetDir}/Spacesarmat.OMP.installer.yaml`]: wingetInstaller({
+  const files = {};
+  if (platforms.windows) {
+    files[`${wingetDir}/Spacesarmat.OMP.yaml`] = wingetVersion(version);
+    files[`${wingetDir}/Spacesarmat.OMP.installer.yaml`] = wingetInstaller({
       version,
       url: downloadUrl(parsed.tag, names.setup),
       hash: sha256(setup),
       date,
-    }),
-    [`${wingetDir}/Spacesarmat.OMP.locale.en-US.yaml`]: wingetLocale({
+    });
+    files[`${wingetDir}/Spacesarmat.OMP.locale.en-US.yaml`] = wingetLocale({
       version,
       locale: 'en-US',
       manifestType: 'defaultLocale',
@@ -447,8 +455,8 @@ export function planRelease(release, extras = {}) {
       licenseUrl: `https://github.com/${REPO}/blob/v${version}/LICENSE`,
       packageUrl: 'https://omp-player.online',
       privacyUrl: 'https://omp-player.online/privacy/en',
-    }),
-    [`${wingetDir}/Spacesarmat.OMP.locale.ru-RU.yaml`]: wingetLocale({
+    });
+    files[`${wingetDir}/Spacesarmat.OMP.locale.ru-RU.yaml`] = wingetLocale({
       version,
       locale: 'ru-RU',
       manifestType: 'locale',
@@ -459,33 +467,111 @@ export function planRelease(release, extras = {}) {
       licenseUrl: `https://github.com/${REPO}/blob/v${version}/LICENSE`,
       packageUrl: 'https://omp-player.online',
       privacyUrl: 'https://omp-player.online/privacy',
-    }),
-    'bucket/omp.json': scoopManifest({
+    });
+    files['bucket/omp.json'] = scoopManifest({
       version,
       url: downloadUrl(parsed.tag, names.setup),
       hash: sha256(setup),
-    }),
-    'packaging/homebrew/Casks/omp.rb': homebrewCask({
+    });
+  }
+  if (platforms.macos) {
+    files['packaging/homebrew/Casks/omp.rb'] = homebrewCask({
       tag: parsed.tag,
       version,
-      arm: sha256(assets.get(names.dmgArm)),
-      intel: sha256(assets.get(names.dmgIntel)),
-    }),
-    [`packaging/flatpak/${FLATPAK_ID}.yml`]: flatpakManifest({
+      arm: sha256(dmgArm),
+      intel: sha256(dmgIntel),
+    });
+  }
+  if (platforms.linux) {
+    files[`packaging/flatpak/${FLATPAK_ID}.yml`] = flatpakManifest({
       tag: parsed.tag,
       version,
       debName: names.deb,
       hash: sha256(deb),
       size: debSize,
-    }),
-    [`packaging/flatpak/${FLATPAK_ID}.metainfo.xml`]: metainfo({ version, date }),
-    'packaging/snap/snapcraft.yaml': snapcraft({ tag: parsed.tag, version, debName: names.deb }),
-    [`fastlane/metadata/android/en-US/changelogs/${code}.txt`]: `${enLog}\n`,
-    [`fastlane/metadata/android/ru-RU/changelogs/${code}.txt`]: `${ruLog}\n`,
-  };
-  return { skip: '', version, tag: parsed.tag, files };
+    });
+    files[`packaging/flatpak/${FLATPAK_ID}.metainfo.xml`] = metainfo({ version, date });
+    files['packaging/snap/snapcraft.yaml'] = snapcraft({ tag: parsed.tag, version, debName: names.deb });
+  }
+  files[`fastlane/metadata/android/en-US/changelogs/${code}.txt`] = `${enLog}\n`;
+  files[`fastlane/metadata/android/ru-RU/changelogs/${code}.txt`] = `${ruLog}\n`;
+  return { skip: '', version, tag: parsed.tag, files, platforms };
 }
 
 export function renderRelease({ release, changelog, changelogEn }) {
   return planRelease(release, { changelog, changelogEn }).files;
+}
+
+/**
+ * Version directories a channel may drop. A channel this release could not publish (no Windows installer, no
+ * DMG, no deb) keeps its previous manifests: otherwise a partial release deletes the last working manifests.
+ */
+export function pruneVersionDirs(plan, dirs, version, channel) {
+  if (!plan || !plan.platforms || !plan.platforms[channel]) return [];
+  return (dirs || []).filter((name) => name !== version);
+}
+
+const CHANNEL_MATCH = {
+  windows: (p) => p.includes('/winget/') || p === 'bucket/omp.json',
+  macos: (p) => p.startsWith('packaging/homebrew/'),
+  linux: (p) => p.startsWith('packaging/flatpak/') || p.startsWith('packaging/snap/'),
+  android: (p) => p.startsWith('fastlane/'),
+};
+
+const versionKey = (v) => String(v || '').split('.').map((n) => Number(n) || 0);
+
+/** Newest first; versions come from the tag, because a fixture has no version field of its own. */
+export function compareVersionsDesc(a, b) {
+  const x = versionKey(a);
+  const y = versionKey(b);
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+  }
+  return 0;
+}
+
+/**
+ * Fastlane changelog files every published stable release keeps in the tree. Expected from the fixtures, not
+ * from the files being checked: otherwise deleting the newest changelog hides the gap instead of failing.
+ */
+export function expectedChangelogs(fixtures = []) {
+  const out = [];
+  for (const fixture of fixtures || []) {
+    const parsed = parseReleaseTag(fixture.tag || '');
+    if (!parsed.stable || !parsed.version) continue;
+    const code = String(androidVersionCode(parsed.version));
+    for (const locale of ['en-US', 'ru-RU']) out.push(`fastlane/metadata/android/${locale}/changelogs/${code}.txt`);
+  }
+  return out;
+}
+
+/**
+ * Which release each committed channel must match. Channels are published independently - a release without a
+ * Windows installer updates Linux and macOS only - so one version for the whole tree is wrong: the validator
+ * would compare fresh Linux manifests against the last Windows fixture and report drift.
+ * `render` turns a fixture into its manifest map, `disk` names the version a channel currently carries on the
+ * branch (a re-run of an older tag publishes that version even when a newer fixture exists). A channel with no
+ * file on disk falls back to the newest fixture that publishes it.
+ */
+export function pickChannelVersions(fixtures = [], render = () => ({}), disk = {}) {
+  const stable = (fixtures || []).filter((f) => parseReleaseTag(f.tag || '').stable);
+  const versions = [...new Set(stable.map((f) => parseReleaseTag(f.tag).version).filter(Boolean))].sort(compareVersionsDesc);
+  const out = {};
+  for (const channel of Object.keys(CHANNEL_MATCH)) {
+    out[channel] = { version: '', files: {} };
+    const onDisk = (disk && disk[channel]) || '';
+    const order = onDisk && versions.includes(onDisk)
+      ? [onDisk, ...versions.filter((v) => v !== onDisk)]
+      : versions;
+    for (const version of order) {
+      const fixture = stable.find((f) => parseReleaseTag(f.tag).version === version);
+      const files = render(fixture) || {};
+      const mine = Object.fromEntries(Object.entries(files).filter(([path]) => CHANNEL_MATCH[channel](path)));
+      if (Object.keys(mine).length) {
+        out[channel] = { version, files: mine };
+        break;
+      }
+    }
+  }
+  return out;
 }
