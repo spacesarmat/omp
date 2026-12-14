@@ -123,3 +123,21 @@ describe('desktop CI apt install', () => {
     expect(stderr).toContain('refusing apt cache dir');
   });
 });
+
+describe('macOS runners are switched off', () => {
+  it('keeps macos out of the smoke matrix', () => {
+    const line = (desktop.match(/^\s*os: \[.*\]$/m) || [''])[0].trim();
+    expect(line).toBe('os: [windows-latest, ubuntu-latest]');
+  });
+
+  it('gates the mac packaging job on the flag and keeps the store queue waiting only on real jobs', () => {
+    expect(desktop).toContain("MACOS_RUNNERS: 'false'");
+    const pkg = desktop.slice(desktop.indexOf('package-macos:'), desktop.indexOf('package-linux:'));
+    expect(pkg).toContain("runs-on: macos-latest");
+    expect(pkg).toContain("env.MACOS_RUNNERS == 'true'");
+    const queue = desktop.slice(desktop.indexOf('queue-stores:'));
+    expect(queue).toContain("needs.package-macos.result == 'skipped'");
+    expect(queue).toContain("needs.package-windows.result == 'success'");
+    expect(queue).toContain("needs.package-linux.result == 'success'");
+  });
+});

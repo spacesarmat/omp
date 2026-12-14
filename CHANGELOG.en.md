@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [tech] Hosted macOS runners are switched off in the desktop workflow (`MACOS_RUNNERS: 'false'`): the job waited about 15 minutes in the queue and was taken as cancelled with zero executed steps - both smoke and packaging, on three pull requests and on a push to main. Desktop releases are paused, so `macos-latest` is out of the smoke matrix, `package-macos` is gated by the flag, and `queue-stores` no longer waits for its success
+
 ## 0.30.5-beta.8
 
 - [phone] Settings have a "Privacy policy" row: it is always visible and opens the Russian page (in every other interface language the English one). The policy itself now has sections on data categories with purposes and retention terms and on how to delete your data - without them the store rejected the version

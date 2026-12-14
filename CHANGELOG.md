@@ -2,6 +2,10 @@
 
 <!-- Markers [phone] [tv] [lg] [atv] [tech]: see docs/changelog-markers.md. [tech] bullets are technical or admin-only and never reach users. -->
 
+## Не выпущено
+
+- [tech] Хостed-раннеры macOS отключены в desktop-workflow (`MACOS_RUNNERS: 'false'`): job стоял в очереди ~15 минут и снимался с нулём выполненных шагов - и smoke, и packaging, на трёх ПР и на push в main. Desktop-сборки на паузе, поэтому `macos-latest` убран из smoke-матрицы, `package-macos` гейтится флагом, а `queue-stores` больше не ждёт его успеха
+
 ## 0.30.5-beta.8
 
 - [phone] В настройках появилась «Политика конфиденциальности»: ряд всегда виден и открывает страницу на русском (для остальных языков интерфейса - на английском). Сама политика дополнена разделами о категориях данных с целями и сроками обработки и о том, как удалить свои данные - без этого RuStore версию не принял
