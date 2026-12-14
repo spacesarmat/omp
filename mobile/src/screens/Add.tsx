@@ -67,6 +67,7 @@ import { applySeedRound, watchSeedVerify, type SeedMeasure } from '../../../src/
 import { filterByKind, getKindFilter, releaseKind, searchModeForKind, setKindFilter, type KindFilter } from '../../../src/lib/releaseKind';
 import { kindFilterOptions } from '../../../src/sources/releaseRow';
 import { TextField } from '../ui/TextField';
+import { STORE_BUILD } from '../../../src/storeMode';
 
 export { groupSameTitles };
 
@@ -288,9 +289,11 @@ export function Add({
   // a link or a ready tracker query is for «Источники»; else the tab asked for, else the one used last
   // the route's fields choose only the first tab of the entry
   const [scope, setScopeState] = useState<SearchScope>(
-    () => (entry && entryScopes.get(entry)) || (link || run || initialQuery ? 'sources' : askedScope || lastScope),
+    () => (STORE_BUILD ? 'mine' : (entry && entryScopes.get(entry)) || (link || run || initialQuery ? 'sources' : askedScope || lastScope)),
   );
   const setScope = (v: SearchScope) => {
+    // in the store build this screen searches the user's own server only: the other tabs are neither opened nor remembered
+    if (STORE_BUILD && v !== 'mine') return;
     lastScope = v;
     if (entry) entryScopes.set(entry, v);
     setScopeState(v);
@@ -498,6 +501,9 @@ export function Add({
 
   // asked: the sites whose visible Cloudflare check this search (and its retries) has already opened
   const runSearch = (q: string, asked: CheckedHosts, kind: KindFilter = getKindFilter(), hint?: RecallHint | null) => {
+    // the store build searches the user's own server only: no tracker query leaves the phone, whatever asked for
+    // it (the «Найти раздачи» of a missing season arrives with run:true, recent chips and the kind filter too)
+    if (STORE_BUILD) return;
     if (memo.handle) memo.handle.cancel();
     if (memo.seedWatch) memo.seedWatch.cancel();
     memo.seedWatch = null;
@@ -788,88 +794,10 @@ export function Add({
       );
     });
 
-  return (
-    <div class="m-screen" data-route="add">
-      <ScreenHeader title={t('nav.search')}>
-        <TvChip />
-      </ScreenHeader>
-      {/* one search: the field is shared by the three tabs */}
-      <div class="m-seg m-search-scopes" role="tablist" aria-label={t('nav.searchScopes')}>
-        {SCOPES.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            role="tab"
-            aria-selected={scope === o.id}
-            class={'m-seg-btn tm' + (scope === o.id ? ' on' : '')}
-            data-code={o.code}
-            data-scope={o.id}
-            onClick={() => setScope(o.id)}
-          >
-            {o.label()}
-          </button>
-        ))}
-      </div>
-      <div
-        onBlur={(e) => {
-          const next = e.relatedTarget as Node | null;
-          if (next && (e.currentTarget as HTMLElement).contains(next)) return;
-          setFieldOn(false);
-        }}
-      >
-      <form class="m-add-row" onSubmit={onSearch}>
-        <TextField
-          class="m-input m-lib-search"
-          type="search"
-          aria-label={scope === 'sources' ? t('add.searchBySources') : scope === 'catalog' ? t('discover.searchLabel') : t('catalog.searchPlaceholder')}
-          placeholder={t('nav.searchPlaceholder')}
-          enterkeyhint="search"
-          value={query}
-          onFocus={() => setFieldOn(true)}
-          onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-        />
-        <button type="submit" class="m-btn m-btn-secondary m-btn-sm tm" data-code="P07.1" aria-label={t('add.go')}>
-          <Icon d={SEARCH} size={18} />
-        </button>
-      </form>
-      {scope === 'mine' && <SearchMine query={query} onCatalog={() => setScope('catalog')} onSources={() => toSources(query)} />}
-      {scope === 'catalog' && <CatalogResults text={query} onTrackers={toSources} />}
-      {scope === 'sources' && fieldOn && query.trim().length >= 2 && (
-        <SearchSuggest query={query} onPick={(item: CatalogTitle) => {
-          const title = (item.title || '').trim();
-          const next = item.year ? title + ' ' + item.year : title;
-          const hint: RecallHint = { title: item.title, original: item.original || '', year: item.year || 0 };
-          setFieldOn(false);
-          setQuery(next);
-          runSearch(next, {}, getKindFilter(), hint);
-        }} />
-      )}
-      </div>
-      {scope === 'sources' && (
-      <>
-      <div class="m-chips m-add-chips">
-        <button type="button" class={'m-chip' + (allChosen ? ' on' : '')} aria-haspopup="dialog" onClick={() => setSheet('sources')}>
-          {sourcesLabel}
-        </button>
-        <button type="button" class={'m-chip' + (nFilters ? ' on' : '')} aria-haspopup="dialog" onClick={() => setSheet('filters')}>
-          {nFilters ? t('filters.title') + ' · ' + nFilters : t('filters.title')}
-        </button>
-        {filterChipList(filters).map((c) => (
-          <button
-            key={c.key}
-            type="button"
-            class="m-chip on"
-            data-filter-chip={c.key}
-            aria-label={t('search.dropChip', { name: c.label })}
-            onClick={() => setFilters(clearFilterChip(filters, c.key))}
-          >
-            {c.label}
-          </button>
-        ))}
-        <button type="button" class="m-chip" aria-haspopup="dialog" onClick={() => setSheet('sort')}>
-          {sortLabel + ' ▾'}
-        </button>
-      </div>
+  // Adding one's own link or file is not a tracker search: the store build needs these controls, but they used to
+  // live inside the «Источники» block. Extracted so both branches render the same markup in the same order.
+  const intake = (
+    <>
       {/* the magnet: a secondary button under the chips; the field opens in place (a shared link opens it at once) */}
       {magnetOpen ? (
         <div class="m-add-magnet" data-magnet-block>
@@ -922,6 +850,100 @@ export function Add({
         </div>
       )}
       {fileError && <div class="m-error" data-file-error>{fileError}</div>}
+    </>
+  );
+
+  return (
+    <div class="m-screen" data-route="add">
+      <ScreenHeader title={t('nav.search')}>
+        <TvChip />
+      </ScreenHeader>
+      {/* one search: the field is shared by the three tabs; the store build has the local one only */}
+      {!STORE_BUILD && (
+      <div class="m-seg m-search-scopes" role="tablist" aria-label={t('nav.searchScopes')}>
+        {SCOPES.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="tab"
+            aria-selected={scope === o.id}
+            class={'m-seg-btn tm' + (scope === o.id ? ' on' : '')}
+            data-code={o.code}
+            data-scope={o.id}
+            onClick={() => setScope(o.id)}
+          >
+            {o.label()}
+          </button>
+        ))}
+      </div>
+      )}
+      <div
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (next && (e.currentTarget as HTMLElement).contains(next)) return;
+          setFieldOn(false);
+        }}
+      >
+      <form class="m-add-row" onSubmit={onSearch}>
+        <TextField
+          class="m-input m-lib-search"
+          type="search"
+          aria-label={scope === 'sources' ? t('add.searchBySources') : scope === 'catalog' ? t('discover.searchLabel') : t('catalog.searchPlaceholder')}
+          placeholder={t('nav.searchPlaceholder')}
+          enterkeyhint="search"
+          value={query}
+          onFocus={() => setFieldOn(true)}
+          onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+        />
+        <button type="submit" class="m-btn m-btn-secondary m-btn-sm tm" data-code="P07.1" aria-label={t('add.go')}>
+          <Icon d={SEARCH} size={18} />
+        </button>
+      </form>
+      {scope === 'mine' && (
+        <SearchMine
+          query={query}
+          onCatalog={STORE_BUILD ? undefined : () => setScope('catalog')}
+          onSources={STORE_BUILD ? undefined : () => toSources(query)}
+        />
+      )}
+      {scope === 'catalog' && <CatalogResults text={query} onTrackers={toSources} />}
+      {scope === 'sources' && fieldOn && query.trim().length >= 2 && (
+        <SearchSuggest query={query} onPick={(item: CatalogTitle) => {
+          const title = (item.title || '').trim();
+          const next = item.year ? title + ' ' + item.year : title;
+          const hint: RecallHint = { title: item.title, original: item.original || '', year: item.year || 0 };
+          setFieldOn(false);
+          setQuery(next);
+          runSearch(next, {}, getKindFilter(), hint);
+        }} />
+      )}
+      </div>
+      {scope === 'sources' && (
+      <>
+      <div class="m-chips m-add-chips">
+        <button type="button" class={'m-chip' + (allChosen ? ' on' : '')} aria-haspopup="dialog" onClick={() => setSheet('sources')}>
+          {sourcesLabel}
+        </button>
+        <button type="button" class={'m-chip' + (nFilters ? ' on' : '')} aria-haspopup="dialog" onClick={() => setSheet('filters')}>
+          {nFilters ? t('filters.title') + ' · ' + nFilters : t('filters.title')}
+        </button>
+        {filterChipList(filters).map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            class="m-chip on"
+            data-filter-chip={c.key}
+            aria-label={t('search.dropChip', { name: c.label })}
+            onClick={() => setFilters(clearFilterChip(filters, c.key))}
+          >
+            {c.label}
+          </button>
+        ))}
+        <button type="button" class="m-chip" aria-haspopup="dialog" onClick={() => setSheet('sort')}>
+          {sortLabel + ' ▾'}
+        </button>
+      </div>
+      {intake}
       {clipHint && !magnetOpen && (
         <button type="button" class="m-btn m-btn-secondary" data-clip-magnet onClick={() => { setValue(clipHint); setMagnetOpen(true); }}>
           {t('add.clipMagnet')}
@@ -1028,6 +1050,8 @@ export function Add({
       )}
       </>
       )}
+      {/* the store build never opens the «Источники» block, so its own-file controls come here */}
+      {STORE_BUILD && intake}
       {sheet === 'sources' && (
         <Sheet label={t('add.sourcesSheet')} testId="PD33" onClose={() => setSheet(null)}>
           <div class="m-sheet-title">{t('add.sourcesSheet')}</div>

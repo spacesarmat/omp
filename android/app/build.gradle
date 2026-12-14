@@ -37,10 +37,14 @@ android {
         sideload {
             dimension "channel"
             buildConfigField "boolean", "ALLOW_SELF_INSTALL", "true"
+            buildConfigField "boolean", "PHONE_RPC_AT_BOOT", "true"
         }
         rustore {
             dimension "channel"
             buildConfigField "boolean", "ALLOW_SELF_INSTALL", "false"
+            // the store build must not wake the TV search server on its own: no service and no permanent
+            // notification before the person opens the app (RuStore п. 5.x, background behaviour)
+            buildConfigField "boolean", "PHONE_RPC_AT_BOOT", "false"
         }
     }
     androidResources {

@@ -160,6 +160,8 @@ export const uk: typeof ru = {
     tvSearch: "Шукати для телевізора",
     tvSearchHint: "Телевізор шукає роздачі через цей телефон",
     tvSearchOff: "Вимкнено - телевізор шукає лише через свій сервер",
+    tvSearchStore: "Зв'язок із телевізором",
+    tvSearchStoreHint: "Телевізор отримує через цей телефон підписку, пошук роздач у цій збірці вимкнено",
     tvOmp: "OMP на телевізорі",
     tvOmpNewer: "{installed} - є {latest}",
     tvOmpLatest: "{installed} - остання версія",

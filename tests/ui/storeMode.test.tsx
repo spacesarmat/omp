@@ -6,12 +6,17 @@ import { init } from '@noriginmedia/norigin-spatial-navigation';
 // The store flag is baked at build time; here a hoisted mutable cell stands in for it so one file can test both
 // the store build (public search off) and the regular build (unchanged). Components read it at render/call time.
 const flag = vi.hoisted(() => ({ store: false }));
-vi.mock('../../src/storeMode', () => ({
-  get STORE_BUILD() {
-    return flag.store;
-  },
-  publicSearchEnabled: () => !flag.store,
-}));
+vi.mock('../../src/storeMode', async (original) => {
+  const real = (await (original as () => Promise<{ STORE_HIDDEN_ROUTES: string[] }>)());
+  return {
+    get STORE_BUILD() {
+      return flag.store;
+    },
+    publicSearchEnabled: () => !flag.store,
+    STORE_HIDDEN_ROUTES: real.STORE_HIDDEN_ROUTES,
+    storeHiddenRoute: (name: string) => flag.store && real.STORE_HIDDEN_ROUTES.indexOf(name) >= 0,
+  };
+});
 
 import { tvLibraryTabs } from '../../src/lib/libraryView';
 import { TopBar } from '../../src/ui/TopBar';

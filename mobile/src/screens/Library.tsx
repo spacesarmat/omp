@@ -40,6 +40,7 @@ import { parseEpisodeRange } from '../../../src/monitor/episodes';
 import { episodeCountOf } from '../lib/releaseContents';
 import { tileBadgeInfo } from '../../../src/lib/seriesStatus';
 import { catalogMode, setCatalogMode } from '../catalog/phoneCatalog';
+import { publicSearchEnabled } from '../../../src/storeMode';
 import { openRowKey, RowSwipe } from '../ui/RowSwipe';
 import { Discover } from './catalog/Discover';
 import { setDiscoverHeadSlot, useCompactCatalogBar } from './catalog/compactBar';
@@ -756,6 +757,8 @@ export function Library() {
           <Logo size={24} />
           <span class="m-sr">OMP</span>
         </div>
+        {/* the store build has one catalogue only: a «Мои | Обзор» switch with a forbidden half is not offered */}
+        {publicSearchEnabled() && (
         <div class="m-seg" role="tablist" aria-label={t('nav.library')}>
           {(['mine', 'discover'] as const).map((m) => (
             <button
@@ -777,6 +780,7 @@ export function Library() {
             </button>
           ))}
         </div>
+        )}
         {mode === 'discover' && compactBar && <div class="m-disc-slot" ref={setDiscoverHeadSlot} />}
         <TvChip />
         {mine && (

@@ -40,6 +40,7 @@ import { cachedSeriesMatch, matchSeries, seriesMatchVersion } from '../../../src
 import { releaseName } from '../lib/duplicates';
 import { isDeadRelease, useLiveSwarm } from '../../../src/lib/swarmWatch';
 import { canUpgrade } from '../../../src/ui/BetterDialog';
+import { publicSearchEnabled } from '../../../src/storeMode';
 import { BetterSheet } from '../ui/BetterSheet';
 import { phoneCatalog } from '../catalog/phoneCatalog';
 import { artKey, artVersion, pickedArt } from '../catalog/artPick';
@@ -289,15 +290,18 @@ function FutureSeason({ card, season }: { card: CatalogCard; season: Upcoming })
   return (
     <div class="m-sh-missing m-sh-future">
       <p class="m-small">{t('series.seasonComes', { date: airDateText(season.airDate) })}</p>
-      {on ? (
-        <button type="button" class="m-btn m-btn-secondary" onClick={() => navigate({ name: 'news', seg: 'subs' })}>
-          {t('series.reminderOn')}
-        </button>
-      ) : (
-        <button type="button" class="m-btn m-btn-primary" onClick={remind}>
-          {t('series.remind')}
-        </button>
-      )}
+      {/* a reminder is a subscription that searches trackers on a schedule: the store build never runs one, so it
+          must not promise it (and «Напоминание включено» leads to the hidden «Новости») */}
+      {publicSearchEnabled() &&
+        (on ? (
+          <button type="button" class="m-btn m-btn-secondary" onClick={() => navigate({ name: 'news', seg: 'subs' })}>
+            {t('series.reminderOn')}
+          </button>
+        ) : (
+          <button type="button" class="m-btn m-btn-primary" onClick={remind}>
+            {t('series.remind')}
+          </button>
+        ))}
       {limited && <SubsLimitSheet onClose={() => setLimited(false)} />}
     </div>
   );
@@ -770,13 +774,16 @@ function Body({ group, card }: { group: SeriesGroup; card: CatalogCard | null })
       ) : isMissing && card ? (
         <div class="m-sh-missing">
           <p class="m-muted m-small">{t('series.notInLibrary')}</p>
-          <button
-            type="button"
-            class="m-btn m-btn-primary"
-            onClick={() => navigate({ name: 'add', query: torrentQuery(card, season), run: true })}
-          >
-            {t('titleCard.findTorrents')}
-          </button>
+          {/* the store build cannot look for releases on trackers, so it does not offer the way out */}
+          {publicSearchEnabled() && (
+            <button
+              type="button"
+              class="m-btn m-btn-primary"
+              onClick={() => navigate({ name: 'add', query: torrentQuery(card, season), run: true })}
+            >
+              {t('titleCard.findTorrents')}
+            </button>
+          )}
         </div>
       ) : (
         <>

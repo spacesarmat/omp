@@ -32,7 +32,8 @@ function metaOf(it: PhoneItem): string {
   return [libraryTitle(it.tor).meta, releaseLine(it.tor, false, false)].filter(Boolean).join(' · ');
 }
 
-export function SearchMine({ query, onCatalog, onSources }: { query: string; onCatalog: () => void; onSources: () => void }) {
+/** Without `onCatalog` / `onSources` the empty result offers nothing further (the store build searches its own server only). */
+export function SearchMine({ query, onCatalog, onSources }: { query: string; onCatalog?: () => void; onSources?: () => void }) {
   void seriesMatchVersion.value;
   const list = torrents.value;
   const sort = settings.value.librarySort;
@@ -43,12 +44,16 @@ export function SearchMine({ query, onCatalog, onSources }: { query: string; onC
     return (
       <div class="m-search-none" data-search-mine="none">
         <p class="m-muted">{t('nav.searchMineEmpty')}</p>
-        <button type="button" class="m-btn m-btn-secondary" data-search-to="catalog" onClick={onCatalog}>
-          {t('nav.searchInCatalog')}
-        </button>
-        <button type="button" class="m-btn m-btn-secondary" data-search-to="sources" onClick={onSources}>
-          {t('nav.searchInSources')}
-        </button>
+        {onCatalog && (
+          <button type="button" class="m-btn m-btn-secondary" data-search-to="catalog" onClick={onCatalog}>
+            {t('nav.searchInCatalog')}
+          </button>
+        )}
+        {onSources && (
+          <button type="button" class="m-btn m-btn-secondary" data-search-to="sources" onClick={onSources}>
+            {t('nav.searchInSources')}
+          </button>
+        )}
       </div>
     );
   }

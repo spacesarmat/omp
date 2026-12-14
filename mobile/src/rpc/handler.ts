@@ -15,6 +15,13 @@ import { monitorMethods } from './monitorMethods';
 import type { Source, SourceContext, SourceResult } from '../../../src/sources/types';
 import type { RpcFailure, RpcPoll, RpcResult, RpcSource, RpcSourceState } from '../../../src/phone/rpcTypes';
 import { ompSubscribed as phoneIsSubscribed } from '../../../src/billing/entitlement';
+import { publicSearchEnabled } from '../../../src/storeMode';
+
+/**
+ * Whether this build may reach public trackers at all. The hidden TV-search page is built from the same web
+ * bundle, so without this the phone would answer tracker searches for the TV in a build that must not.
+ */
+const trackerSearch = publicSearchEnabled();
 
 export interface RpcDeps {
   sources(): Source[];
@@ -321,6 +328,8 @@ export function createRpcHandler(deps: RpcDeps): { dispatch(method: string, para
 
   const methods: { [name: string]: (p: Params) => Promise<unknown> | unknown } = {
     async sources() {
+      // the store build is not a tracker proxy for the TV: it has no sources to show or switch on
+      if (!trackerSearch) return { sources: [] };
       beginPrepare();
       reloadSourcePrefs();
       const ctx = deps.ctx();
@@ -332,6 +341,7 @@ export function createRpcHandler(deps: RpcDeps): { dispatch(method: string, para
     },
 
     async search(p) {
+      if (!trackerSearch) throw new RpcError('unknown_method', 'search');
       beginPrepare();
       const query = typeof p.query === 'string' ? p.query.trim() : '';
       if (!query || query.length > MAX_QUERY) throw bad('query');
@@ -429,6 +439,7 @@ export function createRpcHandler(deps: RpcDeps): { dispatch(method: string, para
     },
 
     setSourceEnabled(p) {
+      if (!trackerSearch) throw new RpcError('unknown_method', 'setSourceEnabled');
       if (typeof p.id !== 'string' || typeof p.on !== 'boolean') throw bad('id/on');
       const id = p.id;
       const s = deps.sources().filter((x) => x.id === id)[0];
@@ -455,7 +466,9 @@ export function createRpcHandler(deps: RpcDeps): { dispatch(method: string, para
       return { subscribed: phoneIsSubscribed() };
     },
 
-    ...monitorMethods({ deps, resolveRow }),
+    // subscriptions are tracker searches on a schedule: the store build neither serves nor stores them, so the
+    // methods are absent (the TV sees unknown_method, the same answer an older phone build gives)
+    ...(trackerSearch ? monitorMethods({ deps, resolveRow }) : {}),
   };
 
   return {
