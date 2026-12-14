@@ -252,6 +252,7 @@ export const tg: EnDict<typeof ru> = {
     tellFriends: "Ба дӯстонатон гӯед",
     showOnboarding: "Муаррифии барномаро нишон диҳед",
     resetHints: "Нишонаҳои возеҳ",
+    privacy: "Сиёсати махфият",
     hintsAgain: "Нишонаҳо дубора пайдо мешаванд",
     support: "Лоиҳаро дастгирӣ кунед",
     storageTitle: 'Пӯшишҳо дар ин дастгоҳ',

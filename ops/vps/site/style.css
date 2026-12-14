@@ -643,6 +643,33 @@ code {
   line-height: 20px;
 }
 
+.legal .table-wrap {
+  margin: 16px 0 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.legal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.legal-table th,
+.legal-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.legal-table th {
+  font-weight: 600;
+  color: var(--subtle);
+  white-space: nowrap;
+}
+
 .legal h2 {
   margin: 32px 0 12px;
   font-size: 22px;

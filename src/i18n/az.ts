@@ -252,6 +252,7 @@ export const az: EnDict<typeof ru> = {
     tellFriends: "Dostlarına de",
     showOnboarding: "Tətbiqə giriş göstərin",
     resetHints: "Açıq işarələr",
+    privacy: "Məxfilik siyasəti",
     hintsAgain: "İşarələr yenidən görünəcək",
     support: "Layihəni dəstəkləyin",
     storageTitle: 'Bu cihazdakı örtüklər',

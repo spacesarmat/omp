@@ -252,6 +252,7 @@ export const uz: EnDict<typeof ru> = {
     tellFriends: "Do'stlaringizga ayting",
     showOnboarding: "Ilovaga kirishni ko'rsating",
     resetHints: "Ochiq ishoralar",
+    privacy: "Maxfiylik siyosati",
     hintsAgain: "Ishoralar yana paydo bo'ladi",
     support: "Loyihani qo'llab-quvvatlang",
     storageTitle: 'Ushbu qurilmadagi muqovalar',

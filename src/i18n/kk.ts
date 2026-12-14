@@ -252,6 +252,7 @@ export const kk: EnDict<typeof ru> = {
     tellFriends: "Достарыңа айт",
     showOnboarding: "Қосымшаға кіріспе көрсетіңіз",
     resetHints: "Анық ишараттар",
+    privacy: "Құпиялық саясаты",
     hintsAgain: "Көрсеткіштер қайта пайда болады",
     support: "Жобаны қолдаңыз",
     storageTitle: 'Осы құрылғыдағы қаптамалар',

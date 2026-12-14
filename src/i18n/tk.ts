@@ -252,6 +252,7 @@ export const tk: EnDict<typeof ru> = {
     tellFriends: "Dostlaryňa aýt",
     showOnboarding: "Programma üçin girişi görkez",
     resetHints: "Aýdyň işaratlar",
+    privacy: "Gizlinlik syýasaty",
     hintsAgain: "Işaratlar gaýtadan peýda bolar",
     support: "Taslamany goldaň",
     storageTitle: 'Bu enjamdaky örtükler',

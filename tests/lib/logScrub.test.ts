@@ -34,6 +34,9 @@ describe('scrub: hosts, IPv6, credentials, hashes, paths', () => {
     expect(scrub('body {"password":"hunter2","a":1}')).toBe('body {"password":"***","a":1}');
     expect(scrub('api_key=abc apikey=XYZ')).toBe('api_key=*** apikey=***');
     expect(scrub('session=abc123 sid=9')).toBe('session=*** sid=***');
+    // trackers and browsers print the cookie under other spellings; the promise covers them too
+    expect(scrub('error: sessionid=0-1234-abcdef rejected')).toBe('error: sessionid=*** rejected');
+    expect(scrub('form session_id=zzz9 sent')).toBe('form session_id=*** sent');
     expect(scrub('Set-Cookie: a=b; Path=/')).toBe('Set-Cookie: ***');
   });
   it('v2 and base32 info hashes', () => {

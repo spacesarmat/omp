@@ -65,19 +65,20 @@
       <div class="legal">
       <p class="eyebrow">OMP</p>
       <h1>Privacy policy</h1>
-      <p class="published">Updated: 2 December 2026</p>
+      <p class="published">Updated: 14 December 2026</p>
       <p>OMP ("the app") is a media player that plays video from a TorrServer that you run yourself on your home network. This policy explains what data the app handles.</p>
 
-      <h2>1. Your media and history stay on your network</h2>
-      <p>The app connects to your own TorrServer over your local network and plays the media you have added to it. Your media files are not uploaded to the developer. Playback history (the watched file and position) is stored on your device and in your own TorrServer, so it can be shared across your devices; it is not stored on the developer's servers.</p>
+      <h2>1. Your media stay on your network</h2>
+      <p>The app connects to your own TorrServer over your local network and plays the media you have added to it. Your media files are not uploaded to the developer: what you watch stays on your server. If you connect a server outside your home network yourself, the stream runs through that server - still past the developer.</p>
+      <p>Watch history (which file and at which position you stopped) is stored on your device and in your own TorrServer. If you are also signed in to an OMP account and sync is on (new installs start with it on), the title of the film or series and the position are stored on the developer's server as well, so another device can resume where you stopped. The "Sync" switch in the phone Settings stops that upload; deleting what is already stored is described in section 7.</p>
 
-      <h2>2. Optional diagnostics (off until you turn it on)</h2>
-      <p>The LG Content Store build does not send diagnostic data unless you turn it on in Settings. Other OMP apps may send the same data until you turn it off. When the switch is on, the app may send:</p>
+      <h2>2. Diagnostics and crash reports</h2>
+      <p>Store builds (LG Content Store and RuStore) do not send diagnostic data unless you turn it on in Settings. Other OMP apps send it from the first launch and you can turn it off there. When the switch is on, the app may send:</p>
       <ul>
         <li>a small number of usage events (such as "installed" and "signed in"), and</li>
         <li>crash reports (error message, stack trace and recent app log lines).</li>
       </ul>
-      <p>Log lines are scrubbed of secrets (access tokens, cookies, network addresses, magnets, file paths) before sending, but they may still contain media titles - for example when the app corrects a release's category. Diagnostic data is used only to fix problems, not to build a viewing profile. When the switch is off, no usage events or crash reports are sent. The LG Content Store build does not send the playback statistics other OMP apps use to rank releases.</p>
+      <p>Log lines are scrubbed of secrets (access tokens, cookies, network addresses, magnets, file paths) before sending, but they may still contain media titles - for example when the app corrects a release's category. Diagnostic data is used only to fix problems, not to build a viewing profile. When the switch is off, no usage events or crash reports are sent. Store builds do not send the playback statistics other OMP apps use to rank releases.</p>
 
       <h2>3. Metadata (TMDB)</h2>
       <p>To show posters and descriptions for the items in your library, the app may query The Movie Database (TMDB) with the title of an item. These requests contain the title query and are subject to TMDB's own privacy policy. No personal account data is sent to TMDB.</p>
@@ -88,17 +89,44 @@
       <h2>5. Advertising in the phone app</h2>
       <p>The Android and iOS phone apps may show ads in My and Discover: OMP's own banners and native ads through the Yandex Mobile Ads SDK (Yandex Advertising Network). The SDK may process the device advertising identifier (the Android Advertising ID, and the iOS IDFA when access to it is allowed), the IP address and technical device details in order to choose an ad, display it and count the impression. Yandex processes that data under its own policy: <a href="https://yandex.ru/legal/confidential/">https://yandex.ru/legal/confidential/</a>. OMP does not sell this data and does not send viewing history to the ad network. The TV apps, the Windows app and the website use only OMP's own banners, without this SDK. An administrator turns ads for subscribers on or off.</p>
 
-      <h2>6. Data we do not collect</h2>
-      <p>We do not collect your name, email, precise location or contacts, and we do not sell personal data. We do not build a viewing profile. The phone advertising identifier is described in section 5. As noted in section 2, the LG Content Store build sends usage events and crash reports only after you turn diagnostics on, and it does not send playback statistics. If diagnostics are on, log lines may incidentally include media titles and are used only to fix problems.</p>
+      <h2>6. Data categories, purposes and retention</h2>
+      <div class="table-wrap">
+        <table class="legal-table">
+          <thead>
+            <tr><th>Data category</th><th>Purpose of processing</th><th>Where it is stored</th><th>Retention</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Device identifier, access and refresh tokens</td><td>Keep your phone and TV linked to the subscription without re-entering a code</td><td>Developer server</td><td>Access token 1 day, refresh token 180 days from last use</td></tr>
+            <tr><td>Account and subscription data: Telegram ID, subscription end, order number</td><td>Sell, renew and confirm the subscription</td><td>Developer server</td><td>While the account exists. Audit records of operations and payment problem notifications - 365 days; payment rows themselves are removed only with the account, on request</td></tr>
+            <tr><td>Subscription code activation attempts (time, result)</td><td>Protect the service from code guessing</td><td>Developer server</td><td>90 days</td></tr>
+            <tr><td>Crash reports: version, device model, error text, stack, recent log lines</td><td>Find and fix a fault. In a store build they are processed only after you switch diagnostics on in Settings; in other builds the switch is on from the first launch and can be turned off there</td><td>Developer server</td><td>A ring of the 40 most recent full reports (and at most 12 samples per fault group): older ones are pushed out. They are not deleted by age - they go with the account, on request</td></tr>
+            <tr><td>Diagnostics events: the name of a marker ("installed", "signed in" and a few others), time, version, platform, an irreversible device fingerprint</td><td>See at which step a person stops using the app and fix that step</td><td>Developer server</td><td>A ring of the 2000 most recent events (one marker per device), older ones are pushed out. They are not deleted by age - they go with the account, on request</td></tr>
+            <tr><td>Ad impression counters</td><td>Count an impression and compute revenue</td><td>Developer server</td><td>90 days</td></tr>
+            <tr><td>Playback position: film or series title, episode, seconds</td><td>Resume where you stopped on another device under the same account</td><td>Developer server - only while signed in with sync turned on</td><td>At most the 200 most recent positions per account, older ones are pushed out; removed with the account, on request</td></tr>
+            <tr><td>Watch history and progress on the device</td><td>Show "Continue watching" and mark watched episodes</td><td>Your device and your own TorrServer on your home network</td><td>Until you delete them (with the app or with the server data)</td></tr>
+            <tr><td>Film and series titles sent to The Movie Database</td><td>Show the poster, year and description of an item in your library</td><td>TMDB</td><td>Per TMDB policy; no personal account data is sent there</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The phone camera is used only when you ask it to scan the TV's QR code: the frame is decoded on the device and the image is never stored, uploaded or shared. Precise location is never requested or stored; the permission exists only so the system can read the name of the Wi-Fi network you connect to.</p>
+
+      <h2>7. How to delete your data</h2>
+      <p>Watch history and progress on your device and on your own TorrServer go away with them, without contacting the developer.</p>
+      <p>On the developer's server the following are deleted on request: synced positions (titles and playback progress), device tokens, account and subscription data, payment and audit records, accumulated diagnostics. Write to the developer in the bot <a href="https://t.me/OMPBILLINGBOT" target="_blank" rel="noopener noreferrer">@OMPBILLINGBOT</a> or by email <a href="mailto:ompplayerandroid@gmail.com">ompplayerandroid@gmail.com</a> - the data is deleted within 30 days and you get a reply.</p>
+      <p>You can also send less without deleting the account: the "Sync" switch in the phone Settings stops uploading titles and playback positions (what is already stored stays until deleted on request), and the "Diagnostics" switch there stops usage events and crash reports. In-app account deletion is coming in a near release.</p>
+
+
+      <h2>8. Data we do not collect</h2>
+      <p>We do not collect your name, email, precise location or contacts, and we do not sell personal data. We do not build a viewing profile. The phone advertising identifier is described in section 5. As noted in section 2, store builds send usage events and crash reports only after you turn diagnostics on, and they do not send playback statistics. If diagnostics are on, log lines may incidentally include media titles and are used only to fix problems.</p>
       <p>The phone camera is used only to read the TV pairing QR code when you ask to scan: a frame is decoded on the device, and camera images are not stored, uploaded or transmitted.</p>
 
-      <h2>7. Children</h2>
+      <h2>9. Children</h2>
       <p>The app is a general-purpose media player and is not directed at children. It does not knowingly collect personal information from children.</p>
 
-      <h2>8. Changes</h2>
+      <h2>10. Changes</h2>
       <p>We may update this policy. The current version is this page: <a href="https://omp-player.online/privacy/en">https://omp-player.online/privacy/en</a>. The Russian version is <a href="https://omp-player.online/privacy">https://omp-player.online/privacy</a>.</p>
 
-      <h2>9. Support</h2>
+      <h2>11. Support</h2>
       <div class="support" id="support">
         <p>Support email: <a href="mailto:ompplayerandroid@gmail.com">ompplayerandroid@gmail.com</a>.</p>
         <p>Questions about this policy or the app: the <a href="https://t.me/ompgplayerroup" target="_blank" rel="noopener noreferrer">Telegram group</a>.</p>

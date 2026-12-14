@@ -252,6 +252,7 @@ export const ka: EnDict<typeof ru> = {
     tellFriends: "უთხარი მეგობრებს",
     showOnboarding: "აპლიკაციის შესავლის ჩვენება",
     resetHints: "აშკარა მინიშნებები",
+    privacy: "Privacy policy",
     hintsAgain: "მიმანიშნებები კვლავ გამოჩნდება",
     support: "მხარი დაუჭირეთ პროექტს",
     storageTitle: 'გარეკანები მოწყობილობაზე',

@@ -245,6 +245,7 @@ export const be: typeof ru = {
     tellFriends: "Распавесці сябрам",
     showOnboarding: "Паказаць знаёмства з праграмай",
     resetHints: "Скінуць падказкі",
+    privacy: "Палітыка канфідэнцыяльнасці",
     hintsAgain: "Падказкі пакажуцца зноў",
     support: "Падтрымаць праект",
     storageTitle: 'Вокладкі на гэтай прыставе',

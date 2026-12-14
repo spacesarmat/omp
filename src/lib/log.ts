@@ -114,8 +114,9 @@ const AUTH_TOKEN = /\b(Basic|Bearer)\s+[A-Za-z0-9+\/=._-]+/g;
 const JSON_SECRET = /"(password|passwd|pass|token|cookie|api_?key|secret)"\s*:\s*"[^"]*"/gi;
 // key=value or key: value. passkey / authkey are private-tracker secrets inside announce URLs.
 const SECRET_COLON = /\b(passkey|authkey|auth_key|torrent_pass|private_key|password|passwd|pass|token|api_?key|apikey|secret|bb_session)\s*[=:]\s*("[^"]*"|[^\s&"',;<>]*)/gi;
-// key=value only (these words are common in plain text)
-const SECRET_EQ = /\b(login|user|username|sid|session|auth)=("[^"]*"|[^\s&"',;<>]*)/gi;
+// key=value only (these words are common in plain text). `session` alone misses the spelling a tracker or a
+// browser log actually prints (`sessionid=`, `session_id=`), so the suffix is part of the word here.
+const SECRET_EQ = /\b(login|user|username|sid|session(?:_?id)?|auth)=("[^"]*"|[^\s&"',;<>]*)/gi;
 const URL_RE = /\b([a-z][a-z0-9+.-]*):\/\/([^\s\/?#"'<>)]*)[^\s"'<>)]*/gi;
 const FILE_PATH = /(^|[\s"'(])\/(storage|sdcard|data|mnt|home|Users)\/[^"'\n)]*/g;
 const RESOLVE_HOST = /(resolve host\s*)("[^"]*"|[^\s:,]+)/gi;

@@ -252,6 +252,7 @@ export const hy: EnDict<typeof ru> = {
     tellFriends: "Պատմիր քո ընկերներին",
     showOnboarding: "Ցուցադրել հավելվածի ներածությունը",
     resetHints: "Հստակ հուշումներ",
+    privacy: "Privacy policy",
     hintsAgain: "Հուշումները կրկին կհայտնվեն",
     support: "Աջակցեք նախագծին",
     storageTitle: 'ծածկոցներ սարքում',

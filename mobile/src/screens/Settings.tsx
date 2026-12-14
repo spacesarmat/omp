@@ -14,6 +14,7 @@ import { errorMessage } from '../../../src/api/http';
 import { settings, updateSettings } from '../../../src/store/settings';
 import { allowedBeta, checkForUpdate, latestUpdate, updateCheckDue, updatePrompt, type CheckResult } from '../../../src/store/updates';
 import { updateFeedUrl, updateTitle } from '../../../src/lib/updateInfo';
+import { privacyUrl } from '../../../src/lib/legalLinks';
 import { clampLabelPx, isBetaBuild, PHONE_LABEL_PX } from '../../../src/testmode/active';
 import { isBetaVersion, manualLatestHint } from '../../../src/lib/version';
 import { APP_VERSION } from '../../../src/version';
@@ -692,6 +693,9 @@ export function Settings() {
     hints: rowOn([t('settings.resetHints'), t('settings.hintsAgain')].join(' ')),
     support: rowOn(t('settings.support')),
     advanced: rowOn(t('settings.advanced')),
+    // the legal row is always rendered (a store rule), but its title still has to count as a search hit, or the
+    // screen claims «ничего не найдено» above the row that matches the words
+    privacy: rowOn(t('settings.privacy')),
   };
   const any = Object.keys(rows).some((k) => rows[k as keyof typeof rows]);
 
@@ -947,6 +951,15 @@ export function Settings() {
         )}
       </section>
       )}
+
+      {/* п. 5.1 правил магазина: политика обязана быть доступна внутри приложения, а не только в карточке.
+          Своя секция и без условия rows.* - поиск по настройкам не должен прятать правовую ссылку */}
+      <section class="m-set-group" data-section="legal">
+        <button type="button" class="m-set-row m-set-pick tm" data-code="P11.23" data-row="privacy" onClick={() => window.open(privacyUrl(), '_system')}>
+          <span>{t('settings.privacy')}</span>
+          <Icon d={CHEVRON} size={20} />
+        </button>
+      </section>
 
       {rows.advanced && (
       <section class="m-set-group" data-section="advanced">
