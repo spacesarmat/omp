@@ -267,13 +267,29 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
   const server = serverViewed.value
     .filter((e) => byHash[e.hash] && typeof e.timecode === 'number' && e.timecode >= MIN_RESUME && !local[key(e.hash, e.file_index)])
     .map((e) => ({ hash: e.hash, fileIndex: e.file_index, progress: { time: e.timecode as number, duration: 0, updated: 0 } }));
-  const all = entries.concat(server);
-  const seen: { [h: string]: boolean } = {};
+  // One row per hash. TorrServer stores only `file_index -> timecode` (settings.Viewed has no timestamp and
+  // ListViewed walks a Go map, so its order is random), so a server mark cannot be compared by freshness with a
+  // local one. The only honest comparison is how far the viewer got: the further file wins, and a tie keeps the
+  // local row, which is the one that carries a real `updated`. Hashes stay in local-recency order, server-only
+  // ones after them - unchanged, because nothing dates them.
+  const chosen: { [h: string]: { hash: string; fileIndex: number; progress: Progress } } = {};
+  const order: string[] = [];
+  const offer = (e: { hash: string; fileIndex: number; progress: Progress }): void => {
+    const cur = chosen[e.hash];
+    if (!cur) {
+      chosen[e.hash] = e;
+      order.push(e.hash);
+      return;
+    }
+    if (e.fileIndex > cur.fileIndex) chosen[e.hash] = e;
+  };
+  entries.forEach(offer);
+  server.forEach(offer);
   const out: { torrent: Torrent; fileIndex: number; progress: Progress }[] = [];
-  all.forEach((e) => {
-    if (seen[e.hash] || out.length >= limit) return;
-    seen[e.hash] = true;
-    out.push({ torrent: byHash[e.hash], fileIndex: e.fileIndex, progress: e.progress });
+  order.forEach((h) => {
+    if (out.length >= limit) return;
+    const e = chosen[h];
+    out.push({ torrent: byHash[h], fileIndex: e.fileIndex, progress: e.progress });
   });
   return out;
 }

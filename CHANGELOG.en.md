@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- "Continue watching" no longer sticks on an old episode: when TorrServer knows a later one and this device only has an earlier one saved, the further episode is offered. Server marks carry no time - TorrServer stores just the file index and a position - so they cannot be compared by freshness and are compared by how far the viewer got. Films and local history behave as before
+
 ## 0.30.6-beta.1
 
 - [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email

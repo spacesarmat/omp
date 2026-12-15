@@ -103,4 +103,41 @@ describe('progress store', () => {
       [H2, 3, 300, 0],
     ]);
   });
+  it('offers the further file when the server knows more than this device', () => {
+    // TorrServer marks carry no timestamp, so progression is the only comparison: the TV watched episode 5,
+    // the phone still has its own stale episode 1 - continuing must mean episode 5
+    const list = [{ hash: H, title: 'A', stat: 5 }] as Torrent[];
+    saveProgress(H, 1, 100, 1000);
+    serverViewed.value = [{ hash: H, file_index: 5, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(5);
+    expect(r[0].progress.time).toBe(300);
+  });
+  it('keeps the local file when this device is already further', () => {
+    const list = [{ hash: H, title: 'A', stat: 5 }] as Torrent[];
+    saveProgress(H, 5, 300, 1000);
+    serverViewed.value = [{ hash: H, file_index: 2, timecode: 400 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(5);
+    expect(r[0].progress.time).toBe(300);
+  });
+  it('does not let the random order of the server list change the result', () => {
+    // ListViewed walks a Go map, so the same server can return these marks in any order
+    const list = [{ hash: H, title: 'A', stat: 5 }] as Torrent[];
+    saveProgress(H, 1, 100, 1000);
+    serverViewed.value = [
+      { hash: H, file_index: 3, timecode: 200 },
+      { hash: H, file_index: 7, timecode: 400 },
+      { hash: H, file_index: 5, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(7);
+    serverViewed.value = [
+      { hash: H, file_index: 5, timecode: 300 },
+      { hash: H, file_index: 7, timecode: 400 },
+      { hash: H, file_index: 3, timecode: 200 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(7);
+  });
 });
