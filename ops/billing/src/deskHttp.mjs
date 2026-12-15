@@ -31,7 +31,7 @@ import {
   usersFrom,
 } from './desk.mjs';
 import { dailySeries, linkedAccount, logAudit, redeemPromo, redeemReferralCode } from './logic.mjs';
-import { DELETE_CODE_TTL_MS, issueDeleteCode, purgeAccount, verifyDeleteCode } from './accountPurge.mjs';
+import { DELETE_CODE_TTL_MS, accountCrashHashes, issueDeleteCode, purgeAccount, verifyDeleteCode } from './accountPurge.mjs';
 import { purgeAccountSql } from './db/pg/purgeSql.mjs';
 import { copyRecipient } from './bot.mjs';
 import { countNew, parseReport, recordFindings } from './subsFindings.mjs';
@@ -903,15 +903,10 @@ async function accountDeletePost(ctx) {
   }
   const account = (state.accounts || []).find((a) => a && a.id === accountId) || {};
   const telegramId = String(account.telegramId || '');
-  // crash reports are keyed by a 16-char hash of the device id, so the account's own devices have to be hashed
-  // the same way the ingest does (crashIn.mjs:44) before their reports can be dropped
-  const ownSubs = new Set((state.subscriptions || []).filter((s) => s && s.accountId === accountId).map((s) => s.id));
-  const deviceIds = new Set();
-  for (const c of state.codes || []) if (ownSubs.has(c.subscriptionId) && c.deviceId) deviceIds.add(String(c.deviceId));
-  for (const l of state.links || []) if (l && l.accountId === accountId && l.deviceId) deviceIds.add(String(l.deviceId));
-  const crashHashes = [...deviceIds].map((d) => deviceKey(d).slice(0, 16));
   const out = await ctx.store.update(async (cur) => {
-    const purged = purgeAccount(cur, { accountId, telegramId, secret, crashHashes });
+    // the device list is read from the transaction's own snapshot: a link stored a moment ago still names a
+    // device of this account, and an account without a subscription is known only by linkedDevices
+    const purged = purgeAccount(cur, { accountId, telegramId, secret, crashHashes: accountCrashHashes(cur, accountId) });
     // the trail of the deletion itself carries the pseudonym, never the identifiers it just removed
     const audited = logAudit(purged.state, {
       action: 'account.delete',
@@ -981,7 +976,12 @@ async function accountCodePost(ctx) {
     return true;
   }
   try {
-    await ctx.sendUser(telegramId, { text: deleteCodeText(issued.lang, issued.code), parseMode: '', inline: false, media: null });
+    const delivered = ctx.sendUser ? await ctx.sendUser(telegramId, { text: deleteCodeText(issued.lang, issued.code), parseMode: '', inline: false, media: null }) : null;
+    // telegramSend answers { ok: false } for a blocked bot instead of throwing, so the result is the only proof
+    if (!delivered || delivered.ok !== true) {
+      accountSend(ctx, 502, { error: 'send_failed' }, '/v1/account/code');
+      return true;
+    }
   } catch (e) {
     // the code is stored and useless without the letter: say so, the person can ask again
     accountSend(ctx, 502, { error: 'send_failed' }, '/v1/account/code');

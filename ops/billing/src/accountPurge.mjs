@@ -9,6 +9,7 @@
 // Crash reports are keyed by a hashed device id, not by the account, so they are unlinked through the device
 // hashes the caller passes in (crashHashes): the reports go, the hashes leave the group's device list.
 import { createHmac, randomInt } from 'node:crypto';
+import { deviceKey } from './desk.mjs';
 
 /** Deterministic per account, irreversible without the secret, short enough for a text column. */
 export function pseudonym(secret, id) {
@@ -18,6 +19,21 @@ export function pseudonym(secret, id) {
 }
 
 const eq = (v, wanted) => wanted && String(v || '') === String(wanted);
+
+/**
+ * The 16-char device hashes whose crash reports belong to this account. Three sources, because a device can be
+ * known only in one of them: the bound activation codes, the pairing links, and `linkedDevices` - the list the
+ * Telegram link writes, which is the only one an account without a subscription ever has.
+ */
+export function accountCrashHashes(state, accountId) {
+  const ids = new Set();
+  const subs = new Set((state.subscriptions || []).filter((s) => s && eq(s.accountId, accountId)).map((s) => s.id));
+  for (const c of state.codes || []) if (subs.has(c.subscriptionId) && c.deviceId) ids.add(String(c.deviceId));
+  for (const l of state.links || []) if (l && eq(l.accountId, accountId) && l.deviceId) ids.add(String(l.deviceId));
+  const acc = (state.accounts || []).find((a) => a && eq(a.id, accountId));
+  for (const d of acc && Array.isArray(acc.linkedDevices) ? acc.linkedDevices : []) if (d) ids.add(String(d));
+  return [...ids].map((d) => deviceKey(d).slice(0, 16));
+}
 
 /** A code is short-lived and single-use: it is the only proof of control for an account without a device token. */
 export const DELETE_CODE_TTL_MS = 10 * 60 * 1000;
@@ -291,20 +307,44 @@ export function purgeAccount(state, { accountId, telegramId, secret, crashHashes
   }
   counts.deskEvents = (state.deskEvents || []).length - deskEvents.length;
   // Crash reports are keyed by a 16-char hash of the device id, so the caller passes the hashes of this
-  // account's devices; the group keeps its aggregate counters and loses the person's devices.
+  // account's devices (accountCrashHashes). Aggregate counters stay, but a device list capped at 200 means the
+  // hash can be missing from `devices` while it is still in `occurrences` - both are filtered on their own.
+  const removedReports = hashes.size ? (state.crashReports || []).filter((r) => hashes.has(String((r && r.device) || ''))) : [];
   const crashReports = hashes.size ? (state.crashReports || []).filter((r) => !hashes.has(String((r && r.device) || ''))) : state.crashReports;
+  // The newest report left in the group is what the admin may still read as its sample.
+  const survivors = new Map();
+  for (const r of crashReports || []) {
+    if (!r || !r.groupId) continue;
+    const prev = survivors.get(r.groupId);
+    if (!prev || (Number(prev.at) || 0) <= (Number(r.at) || 0)) survivors.set(r.groupId, r);
+  }
+  const touched = new Set(removedReports.map((r) => r && r.groupId).filter(Boolean));
   let crashGroups = state.crashGroups;
   if (hashes.size && Array.isArray(crashGroups)) {
     crashGroups = crashGroups.map((g) => {
-      if (!g || !(g.devices || []).some((d) => hashes.has(String(d)))) return g;
-      return {
+      if (!g) return g;
+      const hit =
+        (g.devices || []).some((d) => hashes.has(String(d))) ||
+        (g.occurrences || []).some((o) => hashes.has(String((o && o.device) || ''))) ||
+        touched.has(g.id);
+      if (!hit) return g;
+      const next = {
         ...g,
         devices: (g.devices || []).filter((d) => !hashes.has(String(d))),
         occurrences: (g.occurrences || []).filter((o) => !hashes.has(String((o && o.device) || ''))),
       };
+      if (touched.has(g.id)) {
+        // title, stack and comment of a group are copied from the newest report that came in, so after the
+        // person's report is gone they must be re-taken from a survivor or cleared
+        const src = survivors.get(g.id);
+        next.comment = src ? String(src.comment || '') : '';
+        next.stack = src ? String(src.stack || '').slice(0, 4000) : '';
+        next.title = src ? String(src.message || '').slice(0, 140) || 'сбой' : 'сбой';
+      }
+      return next;
     });
   }
-  counts.crashReports = (state.crashReports || []).length - (crashReports || []).length;
+  counts.crashReports = removedReports.length;
 
   return {
     state: {

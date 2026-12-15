@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySync, maySync, parseSyncBody, syncAudience } from '../src/deviceSync.mjs';
+import { applySync, createSyncStore, maySync, parseSyncBody, syncAudience } from '../src/deviceSync.mjs';
 import { createSubscription, deviceCode } from '../src/logic.mjs';
 import { createApp } from '../src/server.mjs';
 import { readState, testStore, writeState } from './pg';
@@ -185,5 +185,21 @@ describe('POST /v1/sync', () => {
     const disabled = await call(make({ BILLING_SYNC_V2: '0' }), 'GET', '/v1/me', { headers });
     expect(disabled.status).toBe(200);
     expect(disabled.data.sync.v2).toBe(false);
+  });
+});
+
+describe('device_sync_seen owner rule', () => {
+  it('writes for an existing account and refuses to resurrect a deleted one', async () => {
+    const file = await testStore('seenowner');
+    const sync = createSyncStore(file.query.bind(file), file.withClient.bind(file));
+    await file.query('INSERT INTO accounts (id, ord) VALUES ($1, 1)', ['acc-seen']);
+    await sync.seen('acc-seen', DEV_A, 1000);
+    expect((await sync.devices('acc-seen')).map((d: { id: string }) => d.id)).toEqual([DEV_A]);
+    // this is what POST /v1/account/delete leaves behind: the owner row and every sync row of the account
+    await file.query('DELETE FROM device_sync_seen WHERE account_id = $1', ['acc-seen']);
+    await file.query('DELETE FROM accounts WHERE id = $1', ['acc-seen']);
+    await sync.seen('acc-seen', DEV_A, 2000);
+    const rows = await file.query("SELECT count(*)::int AS n FROM device_sync_seen WHERE account_id = 'acc-seen'");
+    expect(rows.rows[0].n).toBe(0);
   });
 });

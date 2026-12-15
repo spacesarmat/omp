@@ -132,6 +132,10 @@ describe('account deletion from the phone', () => {
     // no token exists, so nothing is deleted yet: the phone asks the bot for a code instead
     expect(site.calls.filter((c) => String(c.url).includes('/v1/account/code'))).toHaveLength(1);
     expect(posts()).toHaveLength(0);
+    // the server finds the account by the install id, so both requests must carry it
+    const asked = site.calls.filter((c) => String(c.url).includes('/v1/account/code'))[0];
+    expect((asked.opts?.headers || {})['X-Device-Id']).toBeTruthy();
+    expect((asked.opts?.headers || {}).Authorization).toBeUndefined();
     const field = el.querySelector('[data-delete-code="1"] input') as HTMLInputElement;
     expect(field).not.toBeNull();
     act(() => {
@@ -145,6 +149,7 @@ describe('account deletion from the phone', () => {
     const calls = posts();
     expect(calls).toHaveLength(1);
     expect(JSON.stringify(calls[0].form || {})).toContain('"code":"123456"');
+    expect((calls[0].opts?.headers || {})['X-Device-Id']).toBeTruthy();
     expect(wipe.calls).toBe(1);
   });
 

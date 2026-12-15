@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { purgeAccount, pseudonym } from '../src/accountPurge.mjs';
+import { accountCrashHashes, purgeAccount, pseudonym } from '../src/accountPurge.mjs';
+import { deviceKey } from '../src/desk.mjs';
 
 const SECRET = 'unit-test-token-secret';
 const ME = 'acc-1111-2222';
@@ -11,7 +12,7 @@ function fixture() {
     settings: { adminTelegramIds: ['777'] },
     meta: { store: 1 },
     accounts: [
-      { id: ME, telegramId: TID, telegramUsername: 'andrey', telegramName: 'Andrey', email: 'a@example.test', createdAt: 1, linkedDevices: ['dev-1'] },
+      { id: ME, telegramId: TID, telegramUsername: 'andrey', telegramName: 'Andrey', email: 'a@example.test', createdAt: 1, linkedDevices: ['dev-1', 'dev-7'] },
       { id: OTHER, telegramId: '987654321', telegramUsername: 'other', email: '', createdAt: 2 },
     ],
     subscriptions: [
@@ -212,6 +213,49 @@ describe('purgeAccount', () => {
   it('keeps crash reports when the caller passes no device hashes', () => {
     const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
     expect(state.crashReports.map((r) => r.id)).toEqual(['cr-1', 'cr-2']);
+  });
+
+  it('collects crash hashes from codes, links and the Telegram link list', () => {
+    const hashes = accountCrashHashes(fixture(), ME);
+    expect(hashes).toContain(deviceKey('dev-1'));
+    // an account without a subscription has no codes at all: linkedDevices is its only device source
+    expect(hashes).toContain(deviceKey('dev-7'));
+    expect(hashes).not.toContain(deviceKey('dev-9'));
+  });
+
+  it('filters occurrences and clears the sample even when the device never entered the group list', () => {
+    const st = fixture();
+    // crashIn.mjs caps group.devices at 200 while occurrences keep coming
+    st.crashReports = [{ id: 'cr-1', groupId: 'g1', device: 'abcd1234ef567890', at: 5, comment: 'contact alice@example.test', stack: 'at the deleted device', message: 'boom ' + ME }];
+    st.crashGroups = [
+      { id: 'g1', count: 3, devices: ['ffff000011112222'], occurrences: [{ id: 'cr-1', device: 'abcd1234ef567890' }], comment: 'contact alice@example.test', stack: 'at the deleted device', title: 'boom ' + ME },
+    ];
+    const { state } = purgeAccount(st, { accountId: ME, telegramId: TID, secret: SECRET, crashHashes: ['abcd1234ef567890'] });
+    expect(state.crashReports).toEqual([]);
+    const g = state.crashGroups[0];
+    expect(g.occurrences).toEqual([]);
+    expect(g.devices).toEqual(['ffff000011112222']);
+    expect(JSON.stringify(g)).not.toContain(ME);
+    expect(JSON.stringify(g)).not.toContain('alice@example.test');
+    expect(g.comment).toBe('');
+    expect(g.stack).toBe('');
+    expect(g.title).toBe('сбой');
+    expect(g.count).toBe(3);
+  });
+
+  it('re-takes the group sample from a surviving report', () => {
+    const st = fixture();
+    st.crashReports = [
+      { id: 'cr-1', groupId: 'g1', device: 'abcd1234ef567890', at: 5, comment: 'mine', stack: 'at the deleted device', message: 'boom ' + ME },
+      { id: 'cr-2', groupId: 'g1', device: 'ffff000011112222', at: 9, comment: 'kept', stack: 'at another device', message: 'another boom' },
+    ];
+    st.crashGroups = [{ id: 'g1', count: 2, devices: ['abcd1234ef567890'], occurrences: [], comment: 'mine', stack: 'at the deleted device', title: 'boom ' + ME }];
+    const { state } = purgeAccount(st, { accountId: ME, telegramId: TID, secret: SECRET, crashHashes: ['abcd1234ef567890'] });
+    const g = state.crashGroups[0];
+    expect(g.comment).toBe('kept');
+    expect(g.stack).toBe('at another device');
+    expect(g.title).toBe('another boom');
+    expect(JSON.stringify(g)).not.toContain(ME);
   });
 
   it('does not touch anyone else', () => {

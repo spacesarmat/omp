@@ -1600,7 +1600,9 @@ export function createApp(file, fetchImpl, opts) {
   const seedTransport = (opts && opts.seedTransport) || defaultSeedTransport();
   const seedCache = (opts && opts.seedCache) || (typeof store.query === 'function' ? createPgSeedCache(store) : createMemorySeedCache());
   const playback = (opts && opts.playback) || (typeof store.query === 'function' ? createPlaybackStore(store) : null);
-  const syncDb = (opts && opts.syncDb) || (typeof store.query === 'function' ? createSyncStore(store.query.bind(store)) : null);
+  const syncDb =
+    (opts && opts.syncDb) ||
+    (typeof store.query === 'function' ? createSyncStore(store.query.bind(store), typeof store.withClient === 'function' ? store.withClient.bind(store) : null) : null);
   const syncV2Db = (opts && opts.syncV2Db) || (typeof store.withClient === 'function' ? createSyncV2Store(store) : null);
   const presenceDb = createPresenceStore();
   const authorizeSync = async (token, device) => {
@@ -1882,7 +1884,8 @@ export function createApp(file, fetchImpl, opts) {
             const cur = await store.read();
             const acc = (cur.accounts || []).find((a) => a && String(a.telegramId) === String(chatId)) || null;
             const lang = normalizeLang(acc && acc.lang);
-            await telegramSend(cur.settings.botToken, chatId, applied.text, net, {
+            // the caller has to know whether Telegram took the letter: a rejected send is not a delivered one
+            return telegramSend(cur.settings.botToken, chatId, applied.text, net, {
               parseMode: applied.parseMode,
               inline: applied.inline,
               keyboard: mainKeyboard(lang),

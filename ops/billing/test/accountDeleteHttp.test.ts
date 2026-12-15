@@ -210,13 +210,13 @@ describe('deletion by a Telegram code', () => {
   const DEV2 = 'e'.repeat(32);
   const IP2 = '95.24.113.77';
 
-  async function linkOnly(tag: string) {
+  async function linkOnly(tag: string, dev = DEV2, deliver = true) {
     const store = await testStore(tag);
     const opened = ensureTelegramAccount(emptyState(), TID2, NOW);
     let state = {
       ...opened.state,
       settings: { ...opened.state.settings, botToken: 'bot-token' },
-      accounts: opened.state.accounts.map((a: { id: string }) => (a.id === opened.account.id ? { ...a, linkedDevices: [DEV2] } : a)),
+      accounts: opened.state.accounts.map((a: { id: string }) => (a.id === opened.account.id ? { ...a, linkedDevices: [dev] } : a)),
     };
     await writeState(store, state);
     const letters: string[] = [];
@@ -224,16 +224,18 @@ describe('deletion by a Telegram code', () => {
       store,
       async (_req: unknown, init?: { body?: string }) => {
         letters.push(String((init && init.body) || ''));
-        return { ok: true, status: 200, text: async () => '{"ok":true}', json: async () => ({ ok: true }) };
+        // telegramSend counts a delivery only when Bot API returned a message id (server.mjs:945)
+        const body = deliver ? '{"ok":true,"result":{"message_id":7}}' : '{"ok":false,"description":"bot was blocked by the user"}';
+        return { ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) };
       },
       { env: {} },
     );
-    return { store, app, letters, accountId: opened.account.id };
+    return { store, app, letters, dev, accountId: opened.account.id };
   }
 
-  async function post(app: (req: unknown, res: unknown) => Promise<void>, path: string, body: unknown) {
+  async function post(t: { app: (req: unknown, res: unknown) => Promise<void>; dev: string }, path: string, body: unknown) {
     const res = mockRes();
-    await app(
+    await t.app(
       {
         method: 'POST',
         url: path,
@@ -241,7 +243,7 @@ describe('deletion by a Telegram code', () => {
           'x-forwarded-proto': 'https',
           'content-type': 'application/json',
           'x-forwarded-for': IP2,
-          'x-device-id': DEV2,
+          'x-device-id': t.dev,
         },
         socket: { remoteAddress: '127.0.0.1' },
         async *[Symbol.asyncIterator]() {
@@ -261,7 +263,7 @@ describe('deletion by a Telegram code', () => {
 
   it('asks the bot for a code and deletes the account with it', async () => {
     const t = await linkOnly('adlc_ok');
-    const asked = await post(t.app, '/v1/account/code', {});
+    const asked = await post(t, '/v1/account/code', {});
     expect(asked.status).toBe(200);
     expect(asked.data.sent).toBe(true);
     expect(t.letters.length).toBe(1);
@@ -272,7 +274,7 @@ describe('deletion by a Telegram code', () => {
     expect(digits).not.toBe(TID2);
     const state = await readState(t.store);
     expect(Object.keys(state.deleteCodes || {})).toEqual([t.accountId]);
-    const gone = await post(t.app, '/v1/account/delete', { ack: 'true', code: digits });
+    const gone = await post(t, '/v1/account/delete', { ack: 'true', code: digits });
     expect(gone.status).toBe(200);
     const after = await readState(t.store);
     expect(after.accounts.some((a: { id: string }) => a.id === t.accountId)).toBe(false);
@@ -282,9 +284,9 @@ describe('deletion by a Telegram code', () => {
 
   it('refuses a wrong code and keeps the account', async () => {
     const t = await linkOnly('adlc_bad');
-    const asked = await post(t.app, '/v1/account/code', {});
+    const asked = await post(t, '/v1/account/code', {});
     expect(asked.status).toBe(200);
-    const wrong = await post(t.app, '/v1/account/delete', { ack: 'true', code: '000000' });
+    const wrong = await post(t, '/v1/account/delete', { ack: 'true', code: '000000' });
     expect(wrong.status).toBe(401);
     expect(wrong.data.error).toBe('bad_code');
     const state = await readState(t.store);
@@ -314,12 +316,20 @@ describe('deletion by a Telegram code', () => {
 
   it('drops the code after its lifetime', async () => {
     const t = await linkOnly('adlc_ttl');
-    const asked = await post(t.app, '/v1/account/code', {});
+    const asked = await post(t, '/v1/account/code', {});
     expect(asked.status).toBe(200);
     const at = (await readState(t.store)).deleteCodes[t.accountId].at;
     await t.store.update((cur: any) => ({ state: { ...cur, deleteCodes: { [t.accountId]: { ...cur.deleteCodes[t.accountId], at: at - 11 * 60 * 1000 } } }, result: true }));
-    const late = await post(t.app, '/v1/account/delete', { ack: 'true', code: '123456' });
+    const late = await post(t, '/v1/account/delete', { ack: 'true', code: '123456' });
     expect(late.status).toBe(401);
     expect(late.data.error).toBe('expired');
+  });
+
+  it('says the letter was not delivered instead of claiming a sent code', async () => {
+    const t = await linkOnly('adlc_blocked', 'a'.repeat(32), false);
+    const asked = await post(t, '/v1/account/code', {});
+    expect(asked.status).toBe(502);
+    expect(asked.data.error).toBe('send_failed');
+    expect(t.letters.length).toBe(1);
   });
 });

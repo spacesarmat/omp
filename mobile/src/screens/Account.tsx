@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../src/i18n';
 import { billingGet, billingPost } from '../../../src/billing/client';
 import { billingSession, emitBillingChange } from '../../../src/billing/session';
-import { dropDeviceTokens, withDeviceToken } from '../../../src/billing/tokens';
+import { deviceHeaders, dropDeviceTokens, withDeviceToken } from '../../../src/billing/tokens';
 import { askConfirm } from '../ui/confirm';
 import { goBack } from '../nav';
 import { phoneSourceContext } from '../searchContext';
@@ -55,7 +55,8 @@ function DeleteAccountEntry() {
   const sent = (res: { status: number; text: string }) => res.status === 200 && res.text.indexOf('"ok":true') >= 0;
   const askCode = () => {
     setBusy(true);
-    return billingPost(phoneSourceContext(), '/v1/account/code', {}, { timeoutMs: 15000 }).then((res) => {
+    // no session means no bearer token, but the server still needs the install id to find the linked account
+    return billingPost(phoneSourceContext(), '/v1/account/code', {}, { headers: deviceHeaders(''), timeoutMs: 15000 }).then((res) => {
       if (res.status === 200) {
         setAwaitCode(true);
         setNote(t('settings.deleteAccountSent'));
@@ -70,7 +71,7 @@ function DeleteAccountEntry() {
     const digits = code.replace(/\D/g, '');
     if (digits.length !== 6) return Promise.resolve();
     setBusy(true);
-    return billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true', code: digits }, { timeoutMs: 15000 }).then((res) => {
+    return billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true', code: digits }, { headers: deviceHeaders(''), timeoutMs: 15000 }).then((res) => {
       if (sent(res)) {
         done();
         return;
