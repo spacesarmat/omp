@@ -79,9 +79,9 @@ describe('POST /v1/account/delete', () => {
     const t = await setup();
     const noAck = await call(t.app, {}, t.token);
     expect(noAck.status).toBe(400);
-    const anon = await call(t.app, { ack: true });
+    const anon = await call(t.app, { ack: 'true' });
     expect(anon.status).toBe(401);
-    const forged = await call(t.app, { ack: true }, 'not-a-token');
+    const forged = await call(t.app, { ack: 'true' }, 'not-a-token');
     expect(forged.status).toBe(401);
     const state = await readState(t.store);
     expect(state.accounts.some((a: { id: string }) => a.id === t.accountId)).toBe(true);
@@ -89,7 +89,7 @@ describe('POST /v1/account/delete', () => {
 
   it('deletes the account and keeps the payment row without the identifier', async () => {
     const t = await setup();
-    const res = await call(t.app, { ack: true }, t.token);
+    const res = await call(t.app, { ack: 'true' }, t.token);
     expect(res.status).toBe(200);
     const state = await readState(t.store);
     expect(state.accounts.some((a: { id: string }) => a.id === t.accountId)).toBe(false);
@@ -112,7 +112,7 @@ describe('POST /v1/account/delete', () => {
     const t = await setup();
     const before = await t.store.query('SELECT count(*)::int AS n FROM devices WHERE account_id = $1', [t.accountId]);
     expect(before.rows[0].n).toBeGreaterThan(0);
-    await call(t.app, { ack: true }, t.token);
+    await call(t.app, { ack: 'true' }, t.token);
     for (const table of ['devices', 'playback_progress', 'device_sync', 'device_sync_seen', 'device_sync_counters', 'device_sync_mutations']) {
       const r = await t.store.query('SELECT count(*)::int AS n FROM ' + table + ' WHERE account_id = $1', [t.accountId]);
       expect(r.rows[0].n, table).toBe(0);
@@ -123,9 +123,9 @@ describe('POST /v1/account/delete', () => {
 
   it('the same token cannot delete twice', async () => {
     const t = await setup();
-    const first = await call(t.app, { ack: true }, t.token);
+    const first = await call(t.app, { ack: 'true' }, t.token);
     expect(first.status).toBe(200);
-    const second = await call(t.app, { ack: true }, t.token);
+    const second = await call(t.app, { ack: 'true' }, t.token);
     expect(second.status).toBe(401);
   });
 });

@@ -842,7 +842,8 @@ async function accountDeletePost(ctx) {
     return true;
   }
   const body = await ctx.readBody(ctx.req);
-  if (!body || body.ack !== true) {
+  // the phone client posts string fields, a hand-written caller may post a boolean
+  if (!body || (body.ack !== true && String(body.ack) !== 'true')) {
     accountSend(ctx, 400, { error: 'ack_required' });
     return true;
   }
