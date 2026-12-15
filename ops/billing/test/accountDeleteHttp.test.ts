@@ -7,6 +7,7 @@ import { readState, testStore, writeState } from './pg';
 
 const NOW = Date.UTC(2026, 10, 15, 9, 0, 0);
 const DEV = 'd'.repeat(32);
+const OLD_DEV = 'c'.repeat(32);
 const TID = '424242';
 
 async function setup(tag) {
@@ -36,14 +37,23 @@ async function setup(tag) {
     crashReports: [
       { id: 'cr-1', groupId: 'g1', device: deviceKey(DEV), at: NOW, message: 'boom ' + opened.account.id },
       { id: 'cr-2', groupId: 'g1', device: deviceKey('other-device'), at: NOW, message: 'unrelated' },
+      // a device that was unbound later: neither codes nor linkedDevices name it anymore, only the registry
+      { id: 'cr-old', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW, comment: 'call alice@example.test' },
     ],
-    crashGroups: [{ id: 'g1', count: 2, devices: [deviceKey(DEV), deviceKey('other-device')], occurrences: [{ id: 'cr-1', device: deviceKey(DEV) }] }],
+    crashGroups: [
+      { id: 'g1', count: 2, devices: [deviceKey(DEV), deviceKey('other-device')], occurrences: [{ id: 'cr-1', device: deviceKey(DEV) }] },
+      { id: 'g-old', count: 1, devices: [deviceKey(OLD_DEV).slice(0, 16)], occurrences: [], comment: 'call alice@example.test', title: 'call alice@example.test' },
+    ],
   };
   await writeState(store, state);
   // copies the state snapshot never sees: an archived support message, an archived audit row that names the
   // account only in actor and extra, an archived activation attempt and a device sync change. Plus an archived
   // row of somebody else, which must survive untouched.
   const id = opened.account.id;
+  await store.query(
+    'INSERT INTO devices (id, subscription_id, account_id, code_id, device_id, created_at, bound_at, last_seen_at, last_ip_net, status) VALUES ($1, $2, $3, $4, $5, 1, 1, 1, $6, $7)',
+    ['row-revoked', 'sub-revoked', id, 'code-revoked', OLD_DEV, '', 'revoked'],
+  );
   await store.query(
     "INSERT INTO support_messages (id, telegram_id, text, direction, at, via, ord, extra, live) VALUES ('msg-old', $1, 'old thread text', 'in', 1, 'bot', 901, '{}', false)",
     [TID],
@@ -185,6 +195,9 @@ describe('POST /v1/account/delete', () => {
     expect(after.crashReports.map((r: { id: string }) => r.id)).toEqual(['cr-2']);
     expect(after.crashGroups[0].devices).toEqual([deviceKey('other-device')]);
     expect(JSON.stringify(after.crashGroups[0].occurrences)).not.toContain(deviceKey(DEV));
+    // the unbound device lives only in the registry: its report and the text of its group must still go
+    expect(after.crashReports.map((r: { id: string }) => r.id)).not.toContain('cr-old');
+    expect(JSON.stringify(after.crashGroups)).not.toContain('alice@example.test');
     // the webhook label is gone from the table as well, so a later write cannot bring the id back
     const hooks = await t.store.query('SELECT label FROM webhook_problems WHERE id = $1', ['wh-1']);
     expect(String(hooks.rows[0].label)).not.toContain(t.accountId);

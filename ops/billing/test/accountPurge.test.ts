@@ -243,6 +243,31 @@ describe('purgeAccount', () => {
     expect(g.count).toBe(3);
   });
 
+  it('adds the registry history of a revoked device to the crash hashes', () => {
+    const hashes = accountCrashHashes(fixture(), ME, ['dev-old-revoked']);
+    expect(hashes).toContain(deviceKey('dev-old-revoked'));
+    expect(hashes).toContain(deviceKey('dev-7'));
+  });
+
+  it('clears the sample of a group whose report already left the ring', () => {
+    const st = fixture();
+    // the 40-report ring pushed the person's report out, but the group still names the device hash
+    st.crashReports = [{ id: 'cr-2', groupId: 'g1', device: 'ffff000011112222', at: 9, comment: 'kept', stack: 'at another device', message: 'another boom' }];
+    st.crashGroups = [
+      { id: 'g9', count: 5, devices: ['abcd1234ef567890', 'ffff000011112222'], occurrences: [{ id: 'cr-old', device: 'abcd1234ef567890' }], comment: 'contact alice@example.test', stack: 'old stack of ' + ME, title: 'boom ' + ME },
+    ];
+    const { state } = purgeAccount(st, { accountId: ME, telegramId: TID, secret: SECRET, crashHashes: ['abcd1234ef567890'] });
+    const g = state.crashGroups.find((x) => x.id === 'g9') as any;
+    expect(g.devices).toEqual(['ffff000011112222']);
+    expect(g.occurrences).toEqual([]);
+    expect(g.comment).toBe('');
+    expect(g.stack).toBe('');
+    expect(g.title).toBe('сбой');
+    expect(g.count).toBe(5);
+    expect(JSON.stringify(g)).not.toContain(ME);
+    expect(JSON.stringify(g)).not.toContain('alice@example.test');
+  });
+
   it('re-takes the group sample from a surviving report', () => {
     const st = fixture();
     st.crashReports = [

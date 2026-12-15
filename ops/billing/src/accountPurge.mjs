@@ -21,17 +21,19 @@ export function pseudonym(secret, id) {
 const eq = (v, wanted) => wanted && String(v || '') === String(wanted);
 
 /**
- * The 16-char device hashes whose crash reports belong to this account. Three sources, because a device can be
- * known only in one of them: the bound activation codes, the pairing links, and `linkedDevices` - the list the
- * Telegram link writes, which is the only one an account without a subscription ever has.
+ * The 16-char device hashes whose crash reports belong to this account. Four sources, because a device can be
+ * known only in one of them: the bound activation codes, the pairing links, `linkedDevices` (the only list an
+ * account without a subscription ever has), and the registry history the caller passes in - unbinding a code
+ * drops the device from `linkedDevices` and clears `codes.deviceId`, while its crash reports stay.
  */
-export function accountCrashHashes(state, accountId) {
+export function accountCrashHashes(state, accountId, pastDeviceIds) {
   const ids = new Set();
   const subs = new Set((state.subscriptions || []).filter((s) => s && eq(s.accountId, accountId)).map((s) => s.id));
   for (const c of state.codes || []) if (subs.has(c.subscriptionId) && c.deviceId) ids.add(String(c.deviceId));
   for (const l of state.links || []) if (l && eq(l.accountId, accountId) && l.deviceId) ids.add(String(l.deviceId));
   const acc = (state.accounts || []).find((a) => a && eq(a.id, accountId));
   for (const d of acc && Array.isArray(acc.linkedDevices) ? acc.linkedDevices : []) if (d) ids.add(String(d));
+  for (const d of pastDeviceIds || []) if (d) ids.add(String(d));
   return [...ids].map((d) => deviceKey(d).slice(0, 16));
 }
 
@@ -333,14 +335,14 @@ export function purgeAccount(state, { accountId, telegramId, secret, crashHashes
         devices: (g.devices || []).filter((d) => !hashes.has(String(d))),
         occurrences: (g.occurrences || []).filter((o) => !hashes.has(String((o && o.device) || ''))),
       };
-      if (touched.has(g.id)) {
-        // title, stack and comment of a group are copied from the newest report that came in, so after the
-        // person's report is gone they must be re-taken from a survivor or cleared
-        const src = survivors.get(g.id);
-        next.comment = src ? String(src.comment || '') : '';
-        next.stack = src ? String(src.stack || '').slice(0, 4000) : '';
-        next.title = src ? String(src.message || '').slice(0, 140) || 'сбой' : 'сбой';
-      }
+      // title, stack and comment of a group are copied from the newest report that came in. A full report
+      // leaves the 40-row ring long before the group forgets the device, so the sample is re-taken from a
+      // survivor or cleared for every group this account's device appears in, not only for the groups whose
+      // report is still in hand.
+      const src = survivors.get(g.id);
+      next.comment = src ? String(src.comment || '') : '';
+      next.stack = src ? String(src.stack || '').slice(0, 4000) : '';
+      next.title = src ? String(src.message || '').slice(0, 140) || 'сбой' : 'сбой';
       return next;
     });
   }
