@@ -1870,6 +1870,8 @@ export function createApp(file, fetchImpl, opts) {
           env,
           adminOf,
           deviceCaller,
+          // account deletion salts its pseudonyms with the same secret the tokens use (accountPurge.mjs)
+          tokenSecret: secret,
           noteSeen,
           readOnly,
           readBody,

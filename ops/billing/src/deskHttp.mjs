@@ -30,7 +30,9 @@ import {
   sourceStats,
   usersFrom,
 } from './desk.mjs';
-import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
+import { dailySeries, logAudit, redeemPromo, redeemReferralCode } from './logic.mjs';
+import { purgeAccount } from './accountPurge.mjs';
+import { purgeAccountSql } from './db/pg/purgeSql.mjs';
 import { copyRecipient } from './bot.mjs';
 import { countNew, parseReport, recordFindings } from './subsFindings.mjs';
 import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, crashShotBytes, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
@@ -46,6 +48,7 @@ const BROWSER_ROUTES = {
   '/v1/crash': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
   '/v1/subs/findings': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
   '/v2/sync/presence': { methods: 'GET, POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
+  '/v1/account/delete': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
 };
 
 export function isBrowserRead(path) {
@@ -118,6 +121,7 @@ function want(path) {
     path === '/v1/presence' ||
     path === '/v1/crash' ||
     path === '/v1/subs/findings' ||
+    path === '/v1/account/delete' ||
     path === '/v1/promo' ||
     path === '/v1/rollout'
   );
@@ -131,6 +135,7 @@ export async function handleDesk(ctx) {
   if (path === '/v1/presence' && req.method === 'POST') return presence(ctx);
   if (path === '/v1/crash' && req.method === 'POST') return crashPost(ctx);
   if (path === '/v1/subs/findings' && req.method === 'POST') return subsFindingsPost(ctx);
+  if (path === '/v1/account/delete' && req.method === 'POST') return accountDeletePost(ctx);
   if (path === '/v1/promo' && req.method === 'POST') return promoPost(ctx);
   if (path === '/v1/rollout' && req.method === 'GET') return rollout(ctx);
   const admin = ctx.adminOf(req);
@@ -821,6 +826,83 @@ async function subsFindingsPost(ctx) {
   publishAdmin({ type: 'subs' });
   subsSend(ctx, 200, { ok: true, stored: before });
   return true;
+}
+
+/**
+ * RuStore п. 5.4: a person deletes their own account from inside the app. Proof of control is the device token
+ * of a bound device, so the body only carries the acknowledgement the confirmation sheet asks for. The account's
+ * own rows leave the database; accounting rows stay and lose the identifiers (accountPurge.mjs).
+ */
+async function accountDeletePost(ctx) {
+  const now = Date.now();
+  const ip = ctx.clientIp ? ctx.clientIp(ctx.req) : '';
+  // the IP slot first: a fresh X-Device-Id must not buy another attempt
+  if (!allowRate('adl:' + (ip || 'unknown'), now, 10, 60 * 1000)) {
+    accountSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  const body = await ctx.readBody(ctx.req);
+  if (!body || body.ack !== true) {
+    accountSend(ctx, 400, { error: 'ack_required' });
+    return true;
+  }
+  const token = String(ctx.req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const rawDevice = String(ctx.req.headers['x-device-id'] || '').slice(0, 128);
+  if (!token) {
+    accountSend(ctx, 401, { error: 'token_required' });
+    return true;
+  }
+  const state = await ctx.store.read();
+  const caller = await ctx.deviceCaller(state, token, rawDevice, now);
+  if (!caller || caller.error) {
+    accountSend(ctx, 401, { error: (caller && caller.error) || 'bad_token' });
+    return true;
+  }
+  const sub = state.subscriptions.find((s) => caller.code && s.id === caller.code.subscriptionId);
+  let accountId = sub ? sub.accountId : '';
+  if (!accountId && caller.rowId && ctx.store.registry) {
+    // a device whose subscription row is already gone: the registry row still names the account
+    const row = await ctx.store.registry.deviceRow(caller.rowId);
+    accountId = row && row.account_id ? String(row.account_id) : '';
+  }
+  if (!accountId) {
+    accountSend(ctx, 401, { error: 'no_account' });
+    return true;
+  }
+  const device = rawDevice ? deviceKey(rawDevice) : '';
+  if (device && !allowRate('add:' + device, now, 3, 60 * 60 * 1000)) {
+    accountSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  const account = (state.accounts || []).find((a) => a && a.id === accountId) || {};
+  const telegramId = String(account.telegramId || '');
+  const secret = await ctx.tokenSecret();
+  const out = await ctx.store.update(async (cur) => {
+    const purged = purgeAccount(cur, { accountId, telegramId, secret });
+    // the trail of the deletion itself carries the pseudonym, never the identifiers it just removed
+    const audited = logAudit(purged.state, {
+      action: 'account.delete',
+      detail: purged.pseudo,
+      now,
+      actor: { kind: 'anon', id: purged.pseudo },
+      accountId: purged.pseudo,
+    });
+    return { state: audited, result: purged.counts, after: (q) => purgeAccountSql(q, accountId) };
+  });
+  if (ctx.audit) await ctx.audit('account_delete', 'account ' + deviceKey(accountId).slice(0, 8), 'device');
+  publishAdmin({ type: 'users' });
+  publishAdmin({ type: 'desk' });
+  accountSend(ctx, 200, { ok: true, removed: out });
+  return true;
+}
+
+function accountSend(ctx, status, value) {
+  ctx.send(
+    ctx.res,
+    status,
+    JSON.stringify(value),
+    browserReadCors('/v1/account/delete', { 'content-type': 'application/json; charset=utf-8' }),
+  );
 }
 
 function safePayload(text) {
