@@ -103,17 +103,38 @@ describe('dictionaries', () => {
     expect(problems).toEqual([]);
   });
 
-  it('helpRank never talks about hiring or hands', () => {
-    // the pair was machine-translated from the English word «picks»/«releases» and came out as recruitment in
-    // eight packs and as body parts in the hint; the meaning must stay about release selection
-    const WRONG = /işə qəbul|қабылдау|кабыл алуу|qabul qilish|հավաքագրում|რეკრუტირ|ҷалб|ише алм|əlləri|ձեռք|ხელ[იე]|қолдар|колдор|дастҳо|qo'llar/i;
-    for (const [lang, dict] of Object.entries(DICTS)) {
-      const rank = (dict as Node).settings ? ((dict as Node).settings as Node).helpRank : undefined;
-      const hint = (dict as Node).settings ? ((dict as Node).settings as Node).helpRankHint : undefined;
-      expect(typeof rank, lang + ' helpRank').toBe('string');
-      expect(typeof hint, lang + ' helpRankHint').toBe('string');
-      expect(String(rank), lang + ' helpRank').not.toMatch(WRONG);
-      expect(String(hint), lang + ' helpRankHint').not.toMatch(WRONG);
+  it('helpRank never talks about hiring or hands', async () => {
+    // The pair was machine-translated from the English «picks»/«releases»: recruitment in eight packs and body
+    // parts in the hint. Packs load on demand, so this test loads them itself instead of relying on the parity
+    // test above having run first.
+    const WRONG = /qəbul|işe almak|qabul qilish|қабылдау|кабыл алу|հավաքագրում|რეკრუტირ|ҷалб|əlləri|ձեռք|ხელ|қолдар|колдор|дастҳо|qo'llar|eller/i;
+    // the exact strings the packs shipped before the fix: without them here the pattern could silently stop
+    // matching anything, and the Turkmen pair (işe almak, ellereri) has no Cyrillic form that would catch it
+    for (const old of [
+      'İşə qəbulun yaxşılaşdırılmasına kömək etmək üçün',
+      'Anonimləşdirilmiş brauzer məlumatları uğurlu əlləri prioritetləşdirməyə kömək edir.',
+      'Օգնել բարելավել նոր աշխատակիցների հավաքագրումը',
+      'Անանունացված զննարկման տվյալները օգնում են առաջնահերթություն տալ հաջող ձեռքերին։',
+      'დამხმარე რეკრუტირების გაუმჯობესებაში',
+      'ანონიმური დათვალიერების მონაცემები ეხმარება წარმატებული ხელების პრიორიტეტიზაციაში.',
+      'Жұмысқа қабылдауды жақсартуға көмектесу',
+      'Анонимделген шолу деректері табысты қолдарға басымдық беруге көмектеседі.',
+      'Жумушка кабыл алууну жакшыртууга жардам берүү',
+      'Анонимдештирилген браузердик маалыматтар ийгиликтүү колдорду артыкчылык менен тандоого жардам берет.',
+      'Барои беҳтар кардани ҷалб',
+      'Маълумоти анонимишудаи браузерӣ ба афзалият додани дастҳои муваффақ кӯмак мекунад.',
+      'Işgärleri işe almak işini gowulandyrmaga kömek etmek',
+      'Anonimleşdirilen gözleg maglumatlary üstünlikli ellereri ileri tutmaga kömek edýär.',
+      'Ishga qabul qilishni yaxshilashga yordam berish uchun',
+      "Anonimlashtirilgan brauzer ma'lumotlari muvaffaqiyatli qo'llarni ustuvor qilishga yordam beradi.",
+    ]) {
+      expect(old, 'the pattern must still reject ' + old.slice(0, 24)).toMatch(WRONG);
+    }
+    await Promise.all(LANGS.map((l) => loadDict(l)));
+    for (const lang of LANGS) {
+      const settings = (DICTS[lang] as unknown as Node).settings as Node;
+      expect(String(settings.helpRank), lang + ' helpRank').not.toMatch(WRONG);
+      expect(String(settings.helpRankHint), lang + ' helpRankHint').not.toMatch(WRONG);
     }
   });
   it('the checker catches mismatches', () => {

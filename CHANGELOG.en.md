@@ -8,7 +8,7 @@ The English translation covers the latest versions only; the full history (in Ru
 
 - "Continue watching" no longer depends on the random order TorrServer answers with: among the server marks of one show the episode that is further by season and number in the file name is picked, not whichever happened to come first. Local history still outranks a server mark: the server stores neither a time nor a duration, and a row with those zeros would simply vanish from "Continue watching"
 
-- On Azerbaijani, Armenian, Georgian, Kazakh, Kyrgyz, Tajik, Turkmen and Uzbek, the playback-stats switch in Settings no longer talks about "improving recruitment" or about "hands": it is again what it is - help improve which releases are picked
+- On Azerbaijani, Armenian, Georgian, Kazakh, Kyrgyz, Tajik, Turkmen and Uzbek, the playback-stats switch in Settings no longer talks about "improving recruitment" or about "hands": it is again what it is - help improve which releases are picked. The word used for a release in each of those languages is the one the same dictionary already uses where the translation is correct
 
 ## 0.30.6-beta.1
 
