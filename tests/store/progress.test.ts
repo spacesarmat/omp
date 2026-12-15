@@ -103,4 +103,177 @@ describe('progress store', () => {
       [H2, 3, 300, 0],
     ]);
   });
+  it('picks the furthest server episode whatever order /viewed returned', () => {
+    // ListViewed walks a Go map, so the same server answers with these marks in any order
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 2, path: 'Show/Season 01/S01E02.mkv', length: 1 },
+        { id: 3, path: 'Show/Season 01/S01E03.mkv', length: 1 },
+        { id: 5, path: 'Show/Season 01/S01E05.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 2, timecode: 200 },
+      { hash: H, file_index: 5, timecode: 300 },
+      { hash: H, file_index: 3, timecode: 100 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(5);
+    serverViewed.value = [
+      { hash: H, file_index: 3, timecode: 100 },
+      { hash: H, file_index: 5, timecode: 300 },
+      { hash: H, file_index: 2, timecode: 200 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(5);
+  });
+  it('orders server marks by the episode in the path, not by the file number', () => {
+    // a multi-season pack: file 1 is S02E01, file 3 is S01E01 - the bigger number is the earlier episode
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S02E01.mkv', length: 1 },
+        { id: 3, path: 'Show/S01E01.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 3, timecode: 500 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(1);
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 3, timecode: 500 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(1);
+  });
+  it('falls back to the file number when no path names an episode', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'movie part 1.mkv', length: 1 },
+        { id: 4, path: 'movie part 4.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 100 },
+      { hash: H, file_index: 4, timecode: 200 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(4);
+  });
+  it('ranks by the episode when the row carries no file_stats', () => {
+    // a library row often arrives with the names only inside `data` (src/store/library.ts)
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      data: JSON.stringify({ TorrServer: { Files: [
+        { id: 1, path: 'Show/S02E01.mkv', length: 1 },
+        { id: 3, path: 'Show/S01E01.mkv', length: 1 },
+      ] } }),
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 3, timecode: 500 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(1);
+  });
+  it('reads a bare episode number in a season folder', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Season 1/Show - 01.mkv', length: 1 },
+        { id: 2, path: 'Season 1/Show - 05.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+    serverViewed.value = [
+      { hash: H, file_index: 2, timecode: 300 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+  });
+  it('keeps the larger file number when no name carries an episode', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/Season 01/part one.mkv', length: 1 },
+        { id: 4, path: 'Show/Season 01/part four.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 4, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(4);
+    serverViewed.value = [
+      { hash: H, file_index: 4, timecode: 300 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(4);
+  });
+  it('keeps the folder season when the name gives only an episode', () => {
+    // fileEpisodes reads «- 05» as an episode but no season; the season lives in the folder name, and without it
+    // S01E05 would outrank S02E01
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Season 1/Show - 05.mkv', length: 1 },
+        { id: 2, path: 'Season 2/Show - 01.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+    serverViewed.value = [
+      { hash: H, file_index: 2, timecode: 300 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+  });
+  it('keeps a local row ahead of a server mark of the same show', () => {
+    // a server mark has no time and no duration, and continueCards drops such a row: overriding a local row
+    // with it would remove the card instead of moving it forward
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S01E01.mkv', length: 1 },
+        { id: 5, path: 'Show/S01E05.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    saveProgress(H, 1, 100, 1000);
+    serverViewed.value = [{ hash: H, file_index: 5, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(1);
+    expect(r[0].progress.updated).toBeGreaterThan(0);
+  });
+  it('keeps the newest local file when this device went back', () => {
+    // rewinding to an earlier episode must win over the older mark of a later one
+    const list = [{ hash: H, title: 'A', stat: 5 }] as Torrent[];
+    saveProgress(H, 5, 300, 1000);
+    saveProgress(H, 2, 100, 1000);
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(2);
+  });
 });

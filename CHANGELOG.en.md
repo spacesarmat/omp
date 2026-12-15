@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- "Continue watching" no longer depends on the random order TorrServer answers with: among the server marks of one show the episode that is further by season and number in the file name is picked, not whichever happened to come first. Local history still outranks a server mark: the server stores neither a time nor a duration, and a row with those zeros would simply vanish from "Continue watching"
+
 ## 0.30.6-beta.1
 
 - [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email

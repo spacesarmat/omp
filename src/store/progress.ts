@@ -1,5 +1,8 @@
 import { signal } from '@preact/signals';
 import { loadJson, saveJson, isObject } from './storage';
+import { fileEpisodes } from '../lib/categoryCheck';
+import { parseEpisode } from '../lib/episodes';
+import { torrentFiles } from '../lib/torrentName';
 import { putDeviceRecords, deviceRecords } from './deviceDb';
 import type { SyncRecord } from './syncMerge';
 import { recordsFromProgress } from './migrateRemembered';
@@ -264,9 +267,52 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     })
     .filter((e) => byHash[e.hash] && e.progress.time >= MIN_RESUME && (e.progress.open || ratio(e.progress) < WATCHED_RATIO))
     .sort((a, b) => b.progress.updated - a.progress.updated);
-  const server = serverViewed.value
-    .filter((e) => byHash[e.hash] && typeof e.timecode === 'number' && e.timecode >= MIN_RESUME && !local[key(e.hash, e.file_index)])
-    .map((e) => ({ hash: e.hash, fileIndex: e.file_index, progress: { time: e.timecode as number, duration: 0, updated: 0 } }));
+  // TorrServer keeps `file_index -> timecode` in a Go map, so /viewed returns the marks of one show in an
+  // arbitrary order, and taking the first of them meant taking a random episode. Rank the marks of a show by the
+  // episode its file path names - the same read the phone card builder uses, `fileEpisodes` covers «S01E05»,
+  // «[05]», «- 05», «1x02» and ranges - and not by the file number: in a multi-season pack S02E01 can be file 1
+  // while S01E05 is file 3. Paths come from `torrentFiles`, because a library row often has no `file_stats` and
+  // the names live in `data` or in the copy this device saw. A file whose name carries no episode ranks below
+  // every file that does, and equal ranks fall back to the larger file number, so the choice never depends on the
+  // order the server happened to return. Local rows still come first: a server mark carries neither a timestamp
+  // nor a duration, and continueCards drops a row with `updated = 0` (src/lib/phoneContinue.ts:103), so replacing
+  // a local row with a server one would delete the card instead of moving it forward.
+  const rankOf = (t: Torrent, idx: number): number => {
+    const files = torrentFiles(t);
+    let path = '';
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (f && f.id === idx) {
+        path = typeof f.path === 'string' ? f.path : '';
+        break;
+      }
+    }
+    const e = fileEpisodes(path);
+    if (!e || !e.episodes.length) return -1;
+    // `fileEpisodes` reads the season from the file name, so for «Season 1/Show - 05.mkv» it returns the episode
+    // without a season; the folder season comes from parseEpisode. Without this a pack of two seasons would rank
+    // S01E05 above S02E01.
+    const season = e.season === null ? parseEpisode(path).season : e.season;
+    return (season === null ? 0 : season) * 1000 + e.episodes[0];
+  };
+  const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
+    a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
+  const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
+  serverViewed.value.forEach((e) => {
+    const t = byHash[e.hash];
+    if (!t) return;
+    if (typeof e.timecode !== 'number' || e.timecode < MIN_RESUME) return;
+    if (local[key(e.hash, e.file_index)]) return;
+    const cur = best[e.hash];
+    const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
+    if (cur && !better(cand, cur)) return;
+    best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };
+  });
+  const server = Object.keys(best).map((h) => ({
+    hash: h,
+    fileIndex: best[h].fileIndex,
+    progress: { time: best[h].timecode, duration: 0, updated: 0 },
+  }));
   const all = entries.concat(server);
   const seen: { [h: string]: boolean } = {};
   const out: { torrent: Torrent; fileIndex: number; progress: Progress }[] = [];
