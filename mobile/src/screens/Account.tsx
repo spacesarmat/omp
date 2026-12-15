@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../src/i18n';
 import { billingGet, billingPost } from '../../../src/billing/client';
-import { emitBillingChange } from '../../../src/billing/session';
+import { emitBillingChange, saveBillingSession, saveSeenAccount } from '../../../src/billing/session';
 import { withDeviceToken } from '../../../src/billing/tokens';
+import { askConfirm } from '../ui/confirm';
 import { goBack } from '../nav';
 import { phoneSourceContext } from '../searchContext';
 import { Icon } from '../ui/Icon';
@@ -25,7 +26,58 @@ export function Account() {
       <OmpJackettCard />
       <ThanksList />
       <PromoEntry />
+      <DeleteAccountEntry />
     </div>
+  );
+}
+
+/**
+ * RuStore п. 5.4: the account is deletable from inside the app, not only by writing to the bot. The server
+ * answers to the device token, so this screen cannot delete somebody else's account, and the standard
+ * destructive confirm stands between a tap and an irreversible action.
+ */
+function DeleteAccountEntry() {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fail = () => {
+    setNote(t('settings.deleteAccountBad'));
+    setBusy(false);
+  };
+  return (
+    <section class="m-set-group" data-section="delete-account">
+      <div class="m-set-label">{t('settings.deleteAccount')}</div>
+      <div class="m-bill-block">
+        <p class="m-bill-lead m-small m-muted">{t('settings.deleteAccountHint')}</p>
+        <button
+          type="button"
+          class="m-btn m-btn-secondary"
+          disabled={busy}
+          data-delete-account="1"
+          onClick={() => {
+            void askConfirm(t('settings.deleteAccountAsk'), t('settings.deleteAccountYes'), { destructive: true }).then((yes) => {
+              if (!yes) return;
+              setBusy(true);
+              return withDeviceToken(phoneSourceContext(), (headers) =>
+                billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true' }, { headers, timeoutMs: 15000 }),
+              ).then((res) => {
+                if (res.status === 200 && res.text.indexOf('"ok":true') >= 0) {
+                  // the tokens are dead on the server already; the local copy must not survive them
+                  saveBillingSession(null);
+                  saveSeenAccount(null);
+                  emitBillingChange();
+                  goBack();
+                  return;
+                }
+                fail();
+              }, fail);
+            });
+          }}
+        >
+          {t('settings.deleteAccount')}
+        </button>
+        {note ? <p class="m-bill-lead m-small m-muted" data-delete-account-note>{note}</p> : null}
+      </div>
+    </section>
   );
 }
 

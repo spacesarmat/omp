@@ -4,6 +4,10 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased
+
+- [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email
+
 ## 0.30.5
 
 - [phone] Settings have a "Privacy policy" row: it is always visible and opens the Russian page (in every other interface language the English one). The policy itself now has sections on data categories with purposes and retention terms and on how to delete your data - without them the store rejected the version

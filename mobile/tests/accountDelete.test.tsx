@@ -1,0 +1,97 @@
+// RuStore п. 5.4: the account screen deletes the account through the server, and only after the destructive
+// confirm. A decline must send nothing at all.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render } from 'preact';
+import { act } from 'preact/test-utils';
+import { fakeSite, page, type FakeSite } from '../../tests/sources/fakeSite';
+
+let site: FakeSite;
+vi.mock('../src/searchContext', () => ({ phoneSourceContext: () => site.ctx }));
+vi.mock('../../src/billing/tokens', () => ({ withDeviceToken: (_ctx: unknown, fn: (h: { [k: string]: string }) => Promise<unknown>) => fn({}) }));
+
+import { Account } from '../src/screens/Account';
+import { billingSession, saveBillingSession } from '../../src/billing/session';
+import { t } from '../../src/i18n';
+import { acceptConfirm, confirmText, declineConfirm, mountConfirmHost, unmountConfirmHost } from './confirmHost';
+
+const flush = () =>
+  act(async () => {
+    for (let i = 0; i < 25; i++) await Promise.resolve();
+  });
+
+const posts = () => site.calls.filter((c) => String(c.url).includes('/v1/account/delete'));
+
+let el: HTMLElement;
+
+beforeEach(async () => {
+  localStorage.clear();
+  unmountConfirmHost();
+  site = fakeSite((call) => {
+    if (String(call.url).includes('/v1/account/delete')) return page('{"ok":true}', call.url, 200);
+    return page('{}', call.url, 200);
+  });
+  saveBillingSession({ token: 'legacy-token', paidUntil: 2e12, access: 'a', refresh: 'r', id: 'dev-1' } as never);
+  document.body.innerHTML = '<div id="app"></div><div id="confirm"></div>';
+  el = document.getElementById('app')!;
+  mountConfirmHost();
+  act(() => render(<Account />, el));
+  await flush();
+});
+
+afterEach(() => {
+  unmountConfirmHost();
+  document.body.innerHTML = '';
+  saveBillingSession(null);
+});
+
+describe('account deletion from the phone', () => {
+  it('offers the action with a hint of what it removes', () => {
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).toBe(t('settings.deleteAccount'));
+    const section = el.querySelector('[data-section="delete-account"]') as HTMLElement;
+    expect(section.textContent).toContain(t('settings.deleteAccountHint'));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('asks first, and a decline sends nothing', async () => {
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    act(() => btn.click());
+    await flush();
+    expect(confirmText()).toContain(t('settings.deleteAccountAsk'));
+    expect(posts()).toHaveLength(0);
+    act(() => declineConfirm());
+    await flush();
+    expect(posts()).toHaveLength(0);
+    expect(billingSession()).not.toBeNull();
+  });
+
+  it('posts the acknowledgement once confirmed and drops the local tokens', async () => {
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    act(() => btn.click());
+    await flush();
+    act(() => acceptConfirm());
+    await flush();
+    const calls = posts();
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls[0].form || {})).toContain('"ack":"true"');
+    // the server killed the token pair: the phone must not keep a session it can no longer refresh
+    expect(billingSession()).toBeNull();
+  });
+
+  it('keeps the session and says what failed when the server refuses', async () => {
+    site = fakeSite((call) => (String(call.url).includes('/v1/account/delete') ? page('{"ok":false,"error":"rate"}', call.url, 429) : page('{}', call.url, 200)));
+    act(() => render(<Account />, el));
+    await flush();
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    act(() => btn.click());
+    await flush();
+    act(() => acceptConfirm());
+    await flush();
+    expect(posts()).toHaveLength(1);
+    expect(billingSession()).not.toBeNull();
+    const note = el.querySelector('[data-delete-account-note]');
+    expect(note).not.toBeNull();
+    expect(note?.textContent).toBe(t('settings.deleteAccountBad'));
+  });
+});
