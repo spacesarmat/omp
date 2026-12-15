@@ -186,6 +186,8 @@ export function createSyncSocket(options) {
       await client.liveQueue;
       send(client, { type: 'ack', ack, serverTime: now() });
     } catch (error) {
+      // the account was deleted while this message was in flight: the client must drop the session, as on HTTP
+      if (error && error.code === 'account_gone') return sendError(client, 'revoked');
       sendError(client, errorCode(error, 'mutation_failed'));
     }
   }

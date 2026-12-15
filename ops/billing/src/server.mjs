@@ -3567,7 +3567,13 @@ export function createApp(file, fetchImpl, opts) {
           stamped.push({ ...stampedRow, mutationId: legacyMutationId(stampedRow) });
         }
         if (syncV2Db) {
-          await syncV2Db.mutate(accountId, device, stamped, Date.now(), { ackExpired: true });
+          try {
+            await syncV2Db.mutate(accountId, device, stamped, Date.now(), { ackExpired: true });
+          } catch (error) {
+            // the account was deleted between the token check and the body read
+            if (error && error.code === 'account_gone') return json(res, 401, { error: 'revoked' });
+            throw error;
+          }
         } else {
           await syncDb.push(accountId, stamped);
         }

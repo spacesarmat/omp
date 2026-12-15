@@ -58,6 +58,8 @@ async function call(
 
 async function tokenFor(app: (req: unknown, res: unknown) => Promise<void>, file: Awaited<ReturnType<typeof testStore>>, accountId: string, deviceId: string) {
   const now = Date.now();
+  // a sync write belongs to an account row: deviceSyncV2.mjs refuses one when the owner is gone
+  await file.query('INSERT INTO accounts (id, ord) VALUES ($1, 1) ON CONFLICT (id) DO NOTHING', [accountId]);
   const created = createSubscription(await readState(file), { accountId, now, days: 30 });
   await writeState(file, created.state);
   const slot = deviceCode(await readState(file), created.result.subscriptionId, now);
