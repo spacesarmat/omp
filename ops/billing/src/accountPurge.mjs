@@ -21,20 +21,32 @@ export function pseudonym(secret, id) {
 const eq = (v, wanted) => wanted && String(v || '') === String(wanted);
 
 /**
- * The 16-char device hashes whose crash reports belong to this account. Four sources, because a device can be
- * known only in one of them: the bound activation codes, the pairing links, `linkedDevices` (the only list an
- * account without a subscription ever has), and the registry history the caller passes in - unbinding a code
- * drops the device from `linkedDevices` and clears `codes.deviceId`, while its crash reports stay.
+ * The devices whose crash reports belong to this account, split by whether the account still owns them.
+ * Current: the bound activation codes, the pairing links, `linkedDevices` (the only list an account without a
+ * subscription ever has) and the registry rows that are still bound. Past: the registry rows the account lost -
+ * unbinding a code keeps the row - each with the moment the ownership ended, because the same phone can be
+ * reactivated under another account, and its later reports are not ours to delete.
  */
-export function accountCrashHashes(state, accountId, pastDeviceIds) {
+export function accountCrashOwners(state, accountId, registryRows) {
   const ids = new Set();
   const subs = new Set((state.subscriptions || []).filter((s) => s && eq(s.accountId, accountId)).map((s) => s.id));
   for (const c of state.codes || []) if (subs.has(c.subscriptionId) && c.deviceId) ids.add(String(c.deviceId));
   for (const l of state.links || []) if (l && eq(l.accountId, accountId) && l.deviceId) ids.add(String(l.deviceId));
   const acc = (state.accounts || []).find((a) => a && eq(a.id, accountId));
   for (const d of acc && Array.isArray(acc.linkedDevices) ? acc.linkedDevices : []) if (d) ids.add(String(d));
-  for (const d of pastDeviceIds || []) if (d) ids.add(String(d));
-  return [...ids].map((d) => deviceKey(d).slice(0, 16));
+  const past = [];
+  for (const row of registryRows || []) {
+    const id = String((row && (row.deviceId || row.device_id)) || '');
+    if (!id) continue;
+    const status = String((row && row.status) || '');
+    const until = Number(row && (row.revokedAt !== undefined ? row.revokedAt : row.revoked_at)) || 0;
+    if (!status || status === 'active' || !until) {
+      ids.add(id);
+      continue;
+    }
+    past.push({ hash: deviceKey(id).slice(0, 16), until });
+  }
+  return { hashes: [...ids].map((d) => deviceKey(d).slice(0, 16)), past };
 }
 
 /** A code is short-lived and single-use: it is the only proof of control for an account without a device token. */
@@ -137,7 +149,7 @@ function namesAccount(row, needles) {
  * The caller runs this inside store.update, so the diff writer deletes the removed rows and rewrites the
  * anonymized ones; the archived copies of the log tables are handled by purgeSql.mjs.
  */
-export function purgeAccount(state, { accountId, telegramId, secret, crashHashes }) {
+export function purgeAccount(state, { accountId, telegramId, secret, crashHashes, crashPast }) {
   const pseudo = pseudonym(secret, accountId);
   const tId = String(telegramId || '');
   const needles = [accountId, tId].filter(Boolean).map((value) => ({ value: String(value), re: tokenRe(value) }));
@@ -308,11 +320,25 @@ export function purgeAccount(state, { accountId, telegramId, secret, crashHashes
     deskVersions = kept;
   }
   counts.deskEvents = (state.deskEvents || []).length - deskEvents.length;
-  // Crash reports are keyed by a 16-char hash of the device id, so the caller passes the hashes of this
-  // account's devices (accountCrashHashes). Aggregate counters stay, but a device list capped at 200 means the
-  // hash can be missing from `devices` while it is still in `occurrences` - both are filtered on their own.
-  const removedReports = hashes.size ? (state.crashReports || []).filter((r) => hashes.has(String((r && r.device) || ''))) : [];
-  const crashReports = hashes.size ? (state.crashReports || []).filter((r) => !hashes.has(String((r && r.device) || ''))) : state.crashReports;
+  // Crash reports are keyed by a 16-char hash of the device id. `crashHashes` are the devices this account
+  // still owns; `crashPast` are the devices it lost (an unbound code keeps its registry row) together with the
+  // moment the ownership ended. A phone that was reactivated under another account keeps reporting under the
+  // same hash, so its later reports must survive: only the ones from this account's period go.
+  const pastByHash = new Map();
+  for (const p of crashPast || []) {
+    if (!p || !p.hash || hashes.has(String(p.hash))) continue;
+    const until = Number(p.until) || 0;
+    if (until > 0) pastByHash.set(String(p.hash), until);
+  }
+  const ownedBy = (row) => {
+    const h = String((row && row.device) || '');
+    if (hashes.has(h)) return true;
+    const until = pastByHash.get(h);
+    return until !== undefined && (Number(row.at) || 0) <= until;
+  };
+  const anyCrash = hashes.size > 0 || pastByHash.size > 0;
+  const removedReports = anyCrash ? (state.crashReports || []).filter(ownedBy) : [];
+  const crashReports = anyCrash ? (state.crashReports || []).filter((r) => !ownedBy(r)) : state.crashReports;
   // The newest report left in the group is what the admin may still read as its sample.
   const survivors = new Map();
   for (const r of crashReports || []) {
@@ -322,18 +348,19 @@ export function purgeAccount(state, { accountId, telegramId, secret, crashHashes
   }
   const touched = new Set(removedReports.map((r) => r && r.groupId).filter(Boolean));
   let crashGroups = state.crashGroups;
-  if (hashes.size && Array.isArray(crashGroups)) {
+  if (anyCrash && Array.isArray(crashGroups)) {
     crashGroups = crashGroups.map((g) => {
       if (!g) return g;
       const hit =
+        touched.has(g.id) ||
         (g.devices || []).some((d) => hashes.has(String(d))) ||
-        (g.occurrences || []).some((o) => hashes.has(String((o && o.device) || ''))) ||
-        touched.has(g.id);
+        (g.occurrences || []).some(ownedBy);
       if (!hit) return g;
       const next = {
         ...g,
+        // a device the account no longer owns stays in the list: it belongs to the next owner now
         devices: (g.devices || []).filter((d) => !hashes.has(String(d))),
-        occurrences: (g.occurrences || []).filter((o) => !hashes.has(String((o && o.device) || ''))),
+        occurrences: (g.occurrences || []).filter((o) => !ownedBy(o)),
       };
       // title, stack and comment of a group are copied from the newest report that came in. A full report
       // leaves the 40-row ring long before the group forgets the device, so the sample is re-taken from a

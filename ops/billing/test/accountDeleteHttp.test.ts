@@ -39,10 +39,19 @@ async function setup(tag) {
       { id: 'cr-2', groupId: 'g1', device: deviceKey('other-device'), at: NOW, message: 'unrelated' },
       // a device that was unbound later: neither codes nor linkedDevices name it anymore, only the registry
       { id: 'cr-old', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW, comment: 'call alice@example.test' },
+      // the same phone reactivated under another account after the unbind: that report is not ours to delete
+      { id: 'cr-after', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 60000, comment: 'next owner' },
     ],
     crashGroups: [
       { id: 'g1', count: 2, devices: [deviceKey(DEV), deviceKey('other-device')], occurrences: [{ id: 'cr-1', device: deviceKey(DEV) }] },
-      { id: 'g-old', count: 1, devices: [deviceKey(OLD_DEV).slice(0, 16)], occurrences: [], comment: 'call alice@example.test', title: 'call alice@example.test' },
+      {
+        id: 'g-old',
+        count: 2,
+        devices: [deviceKey(OLD_DEV).slice(0, 16)],
+        occurrences: [{ id: 'cr-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW }, { id: 'cr-after', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 60000 }],
+        comment: 'call alice@example.test',
+        title: 'call alice@example.test',
+      },
     ],
   };
   await writeState(store, state);
@@ -51,8 +60,8 @@ async function setup(tag) {
   // row of somebody else, which must survive untouched.
   const id = opened.account.id;
   await store.query(
-    'INSERT INTO devices (id, subscription_id, account_id, code_id, device_id, created_at, bound_at, last_seen_at, last_ip_net, status) VALUES ($1, $2, $3, $4, $5, 1, 1, 1, $6, $7)',
-    ['row-revoked', 'sub-revoked', id, 'code-revoked', OLD_DEV, '', 'revoked'],
+    'INSERT INTO devices (id, subscription_id, account_id, code_id, device_id, created_at, bound_at, last_seen_at, last_ip_net, status, revoked_at) VALUES ($1, $2, $3, $4, $5, 1, 1, 1, $6, $7, $8)',
+    ['row-revoked', 'sub-revoked', id, 'code-revoked', OLD_DEV, '', 'revoked', NOW + 10000],
   );
   await store.query(
     "INSERT INTO support_messages (id, telegram_id, text, direction, at, via, ord, extra, live) VALUES ('msg-old', $1, 'old thread text', 'in', 1, 'bot', 901, '{}', false)",
@@ -192,12 +201,19 @@ describe('POST /v1/account/delete', () => {
     expect(Object.keys(after.subsFindings)).toEqual(['acc-keep']);
     expect(after.deskEvents.map((e: { key: string }) => e.key)).toEqual(['dk-2']);
     expect(Object.keys(after.deskVersions)).toEqual(['dk-2']);
-    expect(after.crashReports.map((r: { id: string }) => r.id)).toEqual(['cr-2']);
+    expect(after.crashReports.map((r: { id: string }) => r.id)).toEqual(['cr-2', 'cr-after']);
     expect(after.crashGroups[0].devices).toEqual([deviceKey('other-device')]);
     expect(JSON.stringify(after.crashGroups[0].occurrences)).not.toContain(deviceKey(DEV));
-    // the unbound device lives only in the registry: its report and the text of its group must still go
+    // the unbound device lives only in the registry: its report from this account's period goes, the report the
+    // same phone sent after it moved to another account stays
     expect(after.crashReports.map((r: { id: string }) => r.id)).not.toContain('cr-old');
-    expect(JSON.stringify(after.crashGroups)).not.toContain('alice@example.test');
+    expect(after.crashReports.map((r: { id: string }) => r.id)).toContain('cr-after');
+    const gOld = after.crashGroups.find((g: { id: string }) => g.id === 'g-old') as any;
+    expect(gOld.occurrences.map((o: { id: string }) => o.id)).toEqual(['cr-after']);
+    expect(gOld.devices).toEqual([deviceKey(OLD_DEV).slice(0, 16)]);
+    // the sample is re-taken from the surviving report, so the next owner can still debug the fault
+    expect(gOld.comment).toBe('next owner');
+    expect(JSON.stringify(gOld)).not.toContain('alice@example.test');
     // the webhook label is gone from the table as well, so a later write cannot bring the id back
     const hooks = await t.store.query('SELECT label FROM webhook_problems WHERE id = $1', ['wh-1']);
     expect(String(hooks.rows[0].label)).not.toContain(t.accountId);

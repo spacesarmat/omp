@@ -31,7 +31,7 @@ import {
   usersFrom,
 } from './desk.mjs';
 import { dailySeries, linkedAccount, logAudit, redeemPromo, redeemReferralCode } from './logic.mjs';
-import { DELETE_CODE_TTL_MS, accountCrashHashes, issueDeleteCode, purgeAccount, verifyDeleteCode } from './accountPurge.mjs';
+import { DELETE_CODE_TTL_MS, accountCrashOwners, issueDeleteCode, purgeAccount, verifyDeleteCode } from './accountPurge.mjs';
 import { purgeAccountSql } from './db/pg/purgeSql.mjs';
 import { copyRecipient } from './bot.mjs';
 import { countNew, parseReport, recordFindings } from './subsFindings.mjs';
@@ -903,21 +903,23 @@ async function accountDeletePost(ctx) {
   }
   const account = (state.accounts || []).find((a) => a && a.id === accountId) || {};
   const telegramId = String(account.telegramId || '');
-  // a revoked device is gone from codes and linkedDevices but still names the account in the registry, and it
-  // is a device that may have sent crash reports
-  let pastDevices = [];
+  // a revoked device is gone from codes and linkedDevices but still names the account in the registry; its
+  // reports belong to this account only up to the moment the binding ended, because the same phone can be
+  // reactivated under another account
+  let registryRows = [];
   if (ctx.store.query) {
     try {
-      const rows = await ctx.store.query('SELECT DISTINCT device_id FROM devices WHERE account_id = $1', [accountId]);
-      pastDevices = rows.rows.map((r) => String((r && r.device_id) || '')).filter(Boolean);
+      const rows = await ctx.store.query('SELECT device_id, status, revoked_at FROM devices WHERE account_id = $1', [accountId]);
+      registryRows = rows.rows || [];
     } catch (e) {
-      pastDevices = [];
+      registryRows = [];
     }
   }
   const out = await ctx.store.update(async (cur) => {
     // the device list is read from the transaction's own snapshot: a link stored a moment ago still names a
     // device of this account, and an account without a subscription is known only by linkedDevices
-    const purged = purgeAccount(cur, { accountId, telegramId, secret, crashHashes: accountCrashHashes(cur, accountId, pastDevices) });
+    const owners = accountCrashOwners(cur, accountId, registryRows);
+    const purged = purgeAccount(cur, { accountId, telegramId, secret, crashHashes: owners.hashes, crashPast: owners.past });
     // the trail of the deletion itself carries the pseudonym, never the identifiers it just removed
     const audited = logAudit(purged.state, {
       action: 'account.delete',

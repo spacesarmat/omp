@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountCrashHashes, purgeAccount, pseudonym } from '../src/accountPurge.mjs';
+import { accountCrashOwners, purgeAccount, pseudonym } from '../src/accountPurge.mjs';
 import { deviceKey } from '../src/desk.mjs';
 
 const SECRET = 'unit-test-token-secret';
@@ -216,7 +216,7 @@ describe('purgeAccount', () => {
   });
 
   it('collects crash hashes from codes, links and the Telegram link list', () => {
-    const hashes = accountCrashHashes(fixture(), ME);
+    const hashes = accountCrashOwners(fixture(), ME, []).hashes;
     expect(hashes).toContain(deviceKey('dev-1'));
     // an account without a subscription has no codes at all: linkedDevices is its only device source
     expect(hashes).toContain(deviceKey('dev-7'));
@@ -243,10 +243,39 @@ describe('purgeAccount', () => {
     expect(g.count).toBe(3);
   });
 
-  it('adds the registry history of a revoked device to the crash hashes', () => {
-    const hashes = accountCrashHashes(fixture(), ME, ['dev-old-revoked']);
-    expect(hashes).toContain(deviceKey('dev-old-revoked'));
-    expect(hashes).toContain(deviceKey('dev-7'));
+  it('splits registry history into owned and lost devices', () => {
+    const owners = accountCrashOwners(fixture(), ME, [
+      { device_id: 'dev-revoked', status: 'revoked', revoked_at: 500 },
+      { device_id: 'dev-active', status: 'active', revoked_at: 0 },
+    ]);
+    expect(owners.hashes).toContain(deviceKey('dev-active'));
+    expect(owners.hashes).toContain(deviceKey('dev-7'));
+    expect(owners.hashes).not.toContain(deviceKey('dev-revoked'));
+    expect(owners.past).toEqual([{ hash: deviceKey('dev-revoked').slice(0, 16), until: 500 }]);
+  });
+
+  it('keeps the reports a moved phone sent under its new owner', () => {
+    const st = fixture();
+    const lost = deviceKey('dev-revoked').slice(0, 16);
+    st.crashReports = [
+      { id: 'r-own', groupId: 'g2', device: lost, at: 100, comment: 'call alice@example.test' },
+      { id: 'r-next', groupId: 'g2', device: lost, at: 900, comment: 'other owner text' },
+    ];
+    st.crashGroups = [{ id: 'g2', count: 2, devices: [lost], occurrences: [{ id: 'r-own', device: lost, at: 100 }, { id: 'r-next', device: lost, at: 900 }] }];
+    const { state } = purgeAccount(st, {
+      accountId: ME,
+      telegramId: TID,
+      secret: SECRET,
+      crashHashes: [],
+      crashPast: [{ hash: lost, until: 500 }],
+    });
+    expect(state.crashReports.map((r) => r.id)).toEqual(['r-next']);
+    const g = state.crashGroups[0] as any;
+    expect(g.occurrences.map((o) => o.id)).toEqual(['r-next']);
+    // the device belongs to the next owner now, so its hash stays in the group list
+    expect(g.devices).toEqual([lost]);
+    expect(g.comment).toBe('other owner text');
+    expect(JSON.stringify(g)).not.toContain('alice@example.test');
   });
 
   it('clears the sample of a group whose report already left the ring', () => {
