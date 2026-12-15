@@ -13,6 +13,8 @@
 //
 // Order is child-first: `refresh_tokens` hangs off `devices` with ON DELETE CASCADE (schema.mjs:300), so
 // deleting the device rows retires the tokens with them, and no other table here references another.
+import { tokenPattern } from '../../accountPurge.mjs';
+
 const TABLES = [
   'device_sync_changes',
   'device_sync_mutations',
@@ -47,17 +49,21 @@ export async function purgeAccountSql(query, { accountId, telegramId, pseudo }) 
   out.activation_attempts = attempts.rowCount;
   // Audit rows written before account_id existed name the account only in actor, detail or the extra document,
   // and unlinkDeviceTelegram names it through the Telegram id. Both ids go, the accounting fields stay.
-  // Every Telegram clause is guarded: an unlinked account has no id, and LIKE '%' || '' || '%' would match the
-  // whole table.
+  // Matching is word-bounded (tokenPattern): Telegram id 424242 must not rewrite a row about 14242420, and an
+  // admin who acted on this person's behalf stays in actor. Every Telegram clause is guarded too, because
+  // LIKE '%' || '' || '%' would match the whole table.
+  const patId = tokenPattern(id);
+  const patTg = tokenPattern(tg);
   const audit = await query(
-    "UPDATE audit SET account_id = CASE WHEN account_id = $1 OR account_id IS NULL OR account_id = '' THEN $2 ELSE account_id END, actor = CASE WHEN account_id = $1 OR account_id IS NULL OR account_id = '' OR actor->>'id' = $1 OR ($3 <> '' AND actor->>'id' = $3) THEN $4::jsonb ELSE actor END, detail = replace(replace(detail, $1, $2), $3, $2), extra = replace(replace(extra::text, $1, $2), $3, $2)::jsonb WHERE account_id = $1 OR actor->>'id' = $1 OR ($3 <> '' AND (actor->>'id' = $3 OR detail LIKE '%' || $3 || '%' OR extra::text LIKE '%' || $3 || '%')) OR detail LIKE '%' || $1 || '%' OR extra::text LIKE '%' || $1 || '%'",
-    [id, anon, tg, JSON.stringify({ kind: 'anon', id: anon })],
+    "UPDATE audit SET account_id = CASE WHEN account_id = $1 OR ((account_id IS NULL OR account_id = '') AND (actor->>'id' = $1 OR detail ~ $5 OR extra::text ~ $5)) THEN $2 ELSE account_id END, actor = CASE WHEN actor->>'id' = $1 OR ($3 <> '' AND actor->>'id' = $3) THEN $4::jsonb ELSE actor END, detail = regexp_replace(regexp_replace(detail, $5, $2, 'g'), $6, $2, 'g'), extra = regexp_replace(regexp_replace(extra::text, $5, $2, 'g'), $6, $2, 'g')::jsonb WHERE account_id = $1 OR actor->>'id' = $1 OR detail ~ $5 OR extra::text ~ $5 OR ($3 <> '' AND (actor->>'id' = $3 OR detail ~ $6 OR extra::text ~ $6))",
+    [id, anon, tg, JSON.stringify({ kind: 'anon', id: anon }), patId, patTg],
   );
   out.audit = audit.rowCount;
-  // A webhook problem line quotes the payment label, and a label can be «new:<account id>».
+  // A webhook problem line quotes the payment label, and a label can be «new:<account id>». The account id
+  // itself is not a parameter here: Postgres cannot type a parameter a statement never mentions.
   const hooks = await query(
-    "UPDATE webhook_problems SET label = replace(replace(label, $1, $2), $3, $2), extra = replace(replace(extra::text, $1, $2), $3, $2)::jsonb WHERE label LIKE '%' || $1 || '%' OR extra::text LIKE '%' || $1 || '%' OR ($3 <> '' AND (label LIKE '%' || $3 || '%' OR extra::text LIKE '%' || $3 || '%'))",
-    [id, anon, tg],
+    "UPDATE webhook_problems SET label = regexp_replace(regexp_replace(label, $3, $1, 'g'), $4, $1, 'g'), extra = regexp_replace(regexp_replace(extra::text, $3, $1, 'g'), $4, $1, 'g')::jsonb WHERE label ~ $3 OR extra::text ~ $3 OR ($2 <> '' AND (label ~ $4 OR extra::text ~ $4))",
+    [anon, tg, patId, patTg],
   );
   out.webhook_problems = hooks.rowCount;
   return out;

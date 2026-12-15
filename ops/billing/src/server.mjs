@@ -3592,6 +3592,8 @@ export function createApp(file, fetchImpl, opts) {
           ack = await syncV2Db.mutate(accountId, device, parsed.records, Date.now());
         } catch (error) {
           if (error && error.code === 'mutation_expired') return json(res, 409, { error: 'mutation_expired' });
+          // the account was deleted while this request waited for its body: the token has no owner now
+          if (error && error.code === 'account_gone') return json(res, 401, { error: 'revoked' });
           throw error;
         }
         if (syncDb.seen) await syncDb.seen(accountId, device, Date.now());

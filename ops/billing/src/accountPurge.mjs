@@ -6,9 +6,9 @@
 // donations, audit trail, activation attempts, promo usage) stay in the database, but every column that names a
 // person is replaced by an irreversible pseudonym, so the retained row is no longer personal data.
 //
-// Crash reports are not touched here: a group is keyed by a hashed device id and reaches an account only through
-// the devices registry, so deleting the device rows unlinks them on its own.
-import { createHmac } from 'node:crypto';
+// Crash reports are keyed by a hashed device id, not by the account, so they are unlinked through the device
+// hashes the caller passes in (crashHashes): the reports go, the hashes leave the group's device list.
+import { createHmac, randomInt } from 'node:crypto';
 
 /** Deterministic per account, irreversible without the secret, short enough for a text column. */
 export function pseudonym(secret, id) {
@@ -19,41 +19,111 @@ export function pseudonym(secret, id) {
 
 const eq = (v, wanted) => wanted && String(v || '') === String(wanted);
 
+/** A code is short-lived and single-use: it is the only proof of control for an account without a device token. */
+export const DELETE_CODE_TTL_MS = 10 * 60 * 1000;
+export const DELETE_CODE_TRIES = 5;
+
+function codeHash(secret, accountId, code) {
+  const key = String(secret || '');
+  if (!key) throw new Error('delete code needs the token secret');
+  return createHmac('sha256', key).update(String(accountId || '') + '|' + String(code || '')).digest('hex');
+}
+
+/**
+ * Stores a fresh 6-digit confirmation code for this account. The caller sends it to the linked Telegram chat and
+ * never returns it over HTTP. An account that asks twice simply gets a new code: the old one stops working.
+ */
+export function issueDeleteCode(state, { accountId, deviceId, secret, now }) {
+  const code = String(randomInt(0, 1000000)).padStart(6, '0');
+  const row = { hash: codeHash(secret, accountId, code), at: Number(now) || Date.now(), deviceId: String(deviceId || ''), tries: 0 };
+  return { state: { ...state, deleteCodes: { ...(state.deleteCodes || {}), [String(accountId)]: row } }, code };
+}
+
+/** Checks a code. A match consumes it, a wrong guess costs a try, an old row is dropped on sight. */
+export function verifyDeleteCode(state, { accountId, code, secret, now }) {
+  const key = String(accountId || '');
+  const cur = state.deleteCodes ? state.deleteCodes[key] : null;
+  const drop = () => {
+    const next = { ...(state.deleteCodes || {}) };
+    delete next[key];
+    return { ...state, deleteCodes: next };
+  };
+  if (!cur) return { state, ok: false, error: 'no_code' };
+  const at = Number(cur.at) || 0;
+  if (!at || (Number(now) || Date.now()) - at > DELETE_CODE_TTL_MS) return { state: drop(), ok: false, error: 'expired' };
+  if (Number(cur.tries) >= DELETE_CODE_TRIES) return { state: drop(), ok: false, error: 'too_many' };
+  if (String(cur.hash) !== codeHash(secret, key, code)) {
+    const tries = Number(cur.tries) + 1;
+    return { state: { ...state, deleteCodes: { ...(state.deleteCodes || {}), [key]: { ...cur, tries } } }, ok: false, error: 'bad_code' };
+  }
+  return { state: drop(), ok: true };
+}
+
+const RE_META = /[.*+?^${}()|[\]\\]/g;
+
+/**
+ * A whole-token matcher for one identifier. Substring matching is not acceptable: deleting Telegram id 424242
+ * must not rewrite a row about 14242420. Digits get digit lookarounds, the rest gets word boundaries.
+ */
+function tokenRe(value) {
+  const n = String(value || '');
+  if (!n) return null;
+  const body = n.replace(RE_META, '\\$&');
+  return /^\d+$/.test(n) ? new RegExp('(?<!\\d)' + body + '(?!\\d)', 'g') : new RegExp('\\b' + body + '\\b', 'g');
+}
+
+/** The same rule for Postgres ARE: \m and \M are word start and word end. */
+export function tokenPattern(value) {
+  const n = String(value || '');
+  return n ? '\\m' + n.replace(/\\/g, '\\\\') + '\\M' : '(?!)';
+}
+
+function testToken(re, text) {
+  if (!re) return false;
+  re.lastIndex = 0;
+  const hit = re.test(String(text || ''));
+  re.lastIndex = 0;
+  return hit;
+}
+
 /** Replaces an id inside a free-text field; audit details and diffs quote the account and the Telegram id. */
-function redactText(text, needles) {
+function redactText(text, needles, pseudo) {
   let s = String(text || '');
-  for (const [needle, pseudo] of needles) if (needle && s.includes(needle)) s = s.split(needle).join(pseudo);
+  for (const n of needles) if (n.re) s = s.replace(n.re, pseudo);
   return s;
 }
 
 /** An audit diff line can name the account in a value («accountId: acc-1111»), never in the field name. */
-function redactDiff(line, needles) {
+function redactDiff(line, needles, pseudo) {
   if (!line || typeof line !== 'object') return line;
   const next = { ...line };
-  for (const f of ['was', 'now', 'source']) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles);
+  for (const f of ['was', 'now', 'source']) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles, pseudo);
   return next;
 }
 
 /** True when a row names the account anywhere it is allowed to store text. */
 function namesAccount(row, needles) {
   if (!row || typeof row !== 'object') return false;
-  const id = needles.length ? needles[0][0] : '';
-  if (eq(row.accountId, id) || eq(row.actor && row.actor.id, id) || eq(row.actor && row.actor.id, needles.length > 1 ? needles[1][0] : '')) return true;
-  for (const f of ['detail', 'label']) if (typeof row[f] === 'string' && needles.some(([n]) => n && row[f].includes(n))) return true;
+  if (needles.some((n) => eq(row.accountId, n.value) || eq(row.actor && row.actor.id, n.value))) return true;
+  for (const f of ['detail', 'label']) {
+    if (typeof row[f] === 'string' && needles.some((n) => testToken(n.re, row[f]))) return true;
+  }
   return (
     Array.isArray(row.diff) &&
-    row.diff.some((line) => line && typeof line === 'object' && ['was', 'now', 'source'].some((f) => typeof line[f] === 'string' && needles.some(([n]) => n && line[f].includes(n))))
+    row.diff.some((line) => line && typeof line === 'object' && ['was', 'now', 'source'].some((f) => typeof line[f] === 'string' && needles.some((n) => testToken(n.re, line[f]))))
   );
 }
 
 /**
- * Returns a new state without the account. `identifiers` = { accountId, telegramId }.
+ * Returns a new state without the account. `identifiers` = { accountId, telegramId, crashHashes }.
  * The caller runs this inside store.update, so the diff writer deletes the removed rows and rewrites the
- * anonymized ones; nothing here touches SQL.
+ * anonymized ones; the archived copies of the log tables are handled by purgeSql.mjs.
  */
-export function purgeAccount(state, { accountId, telegramId, secret }) {
+export function purgeAccount(state, { accountId, telegramId, secret, crashHashes }) {
   const pseudo = pseudonym(secret, accountId);
   const tId = String(telegramId || '');
+  const needles = [accountId, tId].filter(Boolean).map((value) => ({ value: String(value), re: tokenRe(value) }));
+  const hashes = new Set((crashHashes || []).map((h) => String(h || '')).filter(Boolean));
   const counts = {
     accounts: 0,
     subscriptions: 0,
@@ -64,6 +134,9 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
     supportReplies: 0,
     referrals: 0,
     anonymized: 0,
+    findings: 0,
+    deskEvents: 0,
+    crashReports: 0,
   };
 
   const accounts = (state.accounts || []).filter((a) => {
@@ -121,18 +194,24 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
     (state.referralBinds || []).length - referralBinds.length + ((state.referralJournal || []).length - referralJournal.length);
 
   // Kept rows below: same accounting facts, no identifier of a person.
-  const needles = [[String(accountId || ''), pseudo]];
-  if (tId) needles.push([tId, pseudo]);
   const anon = (rows, { clear = [], texts = [], match } = {}) =>
     (rows || []).map((row) => {
       if (!(match ? match(row) : eq(row.accountId, accountId))) return row;
       const next = { ...row };
-      // a row that only quotes this Telegram id can belong to somebody else: keep their account id and actor
+      // a row that only quotes this Telegram id can belong to somebody else: keep their account id
       const mine = eq(row.accountId, accountId) || !row.accountId;
       if (mine) next.accountId = pseudo;
-      for (const f of clear) if (mine && next[f] !== undefined) next[f] = f === 'actor' ? { kind: 'anon', id: pseudo } : '';
-      for (const f of texts) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles);
-      if (Array.isArray(next.diff)) next.diff = next.diff.map((line) => redactDiff(line, needles));
+      for (const f of texts) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles, pseudo);
+      if (Array.isArray(next.diff)) next.diff = next.diff.map((line) => redactDiff(line, needles, pseudo));
+      for (const f of clear) {
+        if (next[f] === undefined) continue;
+        // an actor is replaced only when it IS this person: an admin who acted on their behalf stays
+        if (f === 'actor') {
+          if (needles.some((n) => eq(row.actor && row.actor.id, n.value))) next.actor = { kind: 'anon', id: pseudo };
+          continue;
+        }
+        next[f] = '';
+      }
       counts.anonymized++;
       return next;
     });
@@ -160,6 +239,10 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
   // unlinkDeviceTelegram logs the account in actor and detail without an accountId column, so matching on the
   // column alone would leave those rows naming the person.
   const audit = anon(state.audit, { clear: ['actor'], texts: ['detail', 'label'], match: (row) => namesAccount(row, needles) });
+  // Webhook problem lines are part of the cached state as well, not only of the table: leaving them here would
+  // keep the old label in the process cache, and the next write of that row would put the id back into the
+  // database. purgeSql only reaches the rows the state does not carry.
+  const webhooks = anon(state.webhooks, { texts: ['label'], match: (row) => namesAccount(row, needles) });
   const donations = (state.donations || []).map((d) => {
     if (!eq(d.accountId, accountId) && !(tId && eq(d.telegramId, tId))) return d;
     counts.anonymized++;
@@ -182,6 +265,47 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
   });
   const outbox = (state.outbox || []).filter((o) => !eq(o.accountId, accountId) && !(tId && eq(o.telegramId, tId)));
 
+  // These keys are not in the collections spec, so the store keeps them as documents in legacy_state. Nothing
+  // in purgeSql.mjs can reach them: they have to be cleaned here or the account survives in them.
+  let subsFindings = state.subsFindings;
+  if (subsFindings && Object.prototype.hasOwnProperty.call(subsFindings, String(accountId))) {
+    subsFindings = { ...subsFindings };
+    delete subsFindings[String(accountId)];
+    counts.findings = 1;
+  }
+  let deleteCodes = state.deleteCodes;
+  if (deleteCodes && Object.prototype.hasOwnProperty.call(deleteCodes, String(accountId))) {
+    deleteCodes = { ...deleteCodes };
+    delete deleteCodes[String(accountId)];
+  }
+  const deskEvents = (state.deskEvents || []).filter((e) => !eq(e && e.accountId, accountId));
+  let deskVersions = state.deskVersions;
+  if (deskVersions && typeof deskVersions === 'object') {
+    const kept = {};
+    for (const key of Object.keys(deskVersions)) {
+      const row = deskVersions[key];
+      if (row && eq(row.accountId, accountId)) continue;
+      kept[key] = row;
+    }
+    deskVersions = kept;
+  }
+  counts.deskEvents = (state.deskEvents || []).length - deskEvents.length;
+  // Crash reports are keyed by a 16-char hash of the device id, so the caller passes the hashes of this
+  // account's devices; the group keeps its aggregate counters and loses the person's devices.
+  const crashReports = hashes.size ? (state.crashReports || []).filter((r) => !hashes.has(String((r && r.device) || ''))) : state.crashReports;
+  let crashGroups = state.crashGroups;
+  if (hashes.size && Array.isArray(crashGroups)) {
+    crashGroups = crashGroups.map((g) => {
+      if (!g || !(g.devices || []).some((d) => hashes.has(String(d)))) return g;
+      return {
+        ...g,
+        devices: (g.devices || []).filter((d) => !hashes.has(String(d))),
+        occurrences: (g.occurrences || []).filter((o) => !hashes.has(String((o && o.device) || ''))),
+      };
+    });
+  }
+  counts.crashReports = (state.crashReports || []).length - (crashReports || []).length;
+
   return {
     state: {
       ...state,
@@ -199,9 +323,16 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
       purchases,
       attempts,
       audit,
+      webhooks,
       donations,
       promos,
       outbox,
+      subsFindings,
+      deleteCodes,
+      deskEvents,
+      deskVersions,
+      crashReports,
+      crashGroups,
     },
     pseudo,
     counts,

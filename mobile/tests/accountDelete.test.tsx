@@ -112,4 +112,59 @@ describe('account deletion from the phone', () => {
     expect(note).not.toBeNull();
     expect(note?.textContent).toBe(t('settings.deleteAccountBad'));
   });
+
+  it('without a session it asks for the Telegram code and deletes with it', async () => {
+    saveBillingSession(null);
+    wipe.calls = 0;
+    site = fakeSite((call) => {
+      const url = String(call.url);
+      if (url.includes('/v1/account/code')) return page('{"ok":true,"sent":true}', url, 200);
+      if (url.includes('/v1/account/delete')) return page('{"ok":true}', url, 200);
+      return page('{}', url, 200);
+    });
+    act(() => render(<Account />, el));
+    await flush();
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    act(() => btn.click());
+    await flush();
+    act(() => acceptConfirm());
+    await flush();
+    // no token exists, so nothing is deleted yet: the phone asks the bot for a code instead
+    expect(site.calls.filter((c) => String(c.url).includes('/v1/account/code'))).toHaveLength(1);
+    expect(posts()).toHaveLength(0);
+    const field = el.querySelector('[data-delete-code="1"] input') as HTMLInputElement;
+    expect(field).not.toBeNull();
+    act(() => {
+      field.value = '123456';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+    const apply = el.querySelector('[data-delete-code="1"] button') as HTMLButtonElement;
+    act(() => apply.click());
+    await flush();
+    const calls = posts();
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls[0].form || {})).toContain('"code":"123456"');
+    expect(wipe.calls).toBe(1);
+  });
+
+  it('says so when the account is not linked to Telegram', async () => {
+    saveBillingSession(null);
+    site = fakeSite((call) => {
+      const url = String(call.url);
+      if (url.includes('/v1/account/code')) return page('{"error":"not_linked"}', url, 404);
+      return page('{}', url, 200);
+    });
+    act(() => render(<Account />, el));
+    await flush();
+    const btn = el.querySelector('[data-delete-account]') as HTMLButtonElement;
+    act(() => btn.click());
+    await flush();
+    act(() => acceptConfirm());
+    await flush();
+    const note = el.querySelector('[data-delete-account-note]');
+    expect(note?.textContent).toBe(t('settings.deleteAccountNoTg'));
+    expect(posts()).toHaveLength(0);
+    expect(wipe.calls).toBe(0);
+  });
 });

@@ -59,8 +59,17 @@ async function call(
   return { status: res.status, data: JSON.parse(res.body) as Record<string, unknown> };
 }
 
+/**
+ * A sync write belongs to an account row: mutate locks that row and refuses a write when it is gone, so the
+ * unit tests need the owner to exist first.
+ */
+async function seedAccount(file: Awaited<ReturnType<typeof testStore>>, id: string) {
+  await file.query('INSERT INTO accounts (id, ord) VALUES ($1, 1) ON CONFLICT (id) DO NOTHING', [id]);
+}
+
 async function tokenFor(app: (req: unknown, res: unknown) => Promise<void>, file: Awaited<ReturnType<typeof testStore>>, accountId = 'acc-v2-http') {
   const now = Date.now();
+  await seedAccount(file, accountId);
   const created = createSubscription(await readState(file), { accountId, now, days: 30 });
   await writeState(file, created.state);
   const slot = deviceCode(await readState(file), created.result.subscriptionId, now);
@@ -92,6 +101,7 @@ describe('sync v2 mutations', () => {
   it('returns the original ack for a repeat and pulls one change', async () => {
     const file = await testStore();
     const db = createSyncV2Store(file);
+    await seedAccount(file, 'acc-v2');
     const first = await db.mutate('acc-v2', 'device-a', [row], 1000);
     expect(first).toEqual([{ recordId: row.id, mutationId: row.mutationId, revision: 1 }]);
     const repeated = await db.mutate('acc-v2', 'device-a', [{ ...row, body: { time: 999 } }], 1100);
@@ -122,6 +132,7 @@ describe('sync v2 mutations', () => {
   it('assigns gapless revisions to concurrent account writers', async () => {
     const file = await testStore();
     const db = createSyncV2Store(file);
+    await seedAccount(file, 'acc-concurrent');
     const first = { ...row, id: 'progress:abc:1', mutationId: 'concurrent-1' };
     const second = { ...row, id: 'progress:abc:2', mutationId: 'concurrent-2' };
     const acks = await Promise.all([
@@ -144,6 +155,7 @@ describe('sync v2 mutations', () => {
     const migration = MIGRATIONS.find((item) => item.version === '022_device_sync_v2');
     await file.query(migration.sql);
     const db = createSyncV2Store(file);
+    await seedAccount(file, 'acc-migrated');
     const changes = await db.pull('acc-migrated', 0);
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ id: row.id, revision: 1, body: { time: 40 } });
@@ -191,6 +203,7 @@ describe('sync v2 mutations', () => {
   it('logs the winning snapshot when an older mutation loses LWW', async () => {
     const file = await testStore();
     const db = createSyncV2Store(file);
+    await seedAccount(file, 'acc-lww');
     await db.mutate('acc-lww', 'device-a', [{ ...row, body: { time: 200 }, updatedAt: 200, mutationId: 'newer' }], 1000);
     const olderAck = await db.mutate('acc-lww', 'device-b', [{ ...row, body: { time: 100 }, updatedAt: 100, mutationId: 'older' }], 1100);
     expect(olderAck).toEqual([{ recordId: row.id, mutationId: 'older', revision: 2 }]);
@@ -236,6 +249,7 @@ describe('sync v2 mutations', () => {
       throw new Error('listener failed');
     });
     const unsubscribe = db.onChanges((accountId: string, changes: unknown) => events.push([accountId, changes]));
+    await seedAccount(file, 'acc-events');
     const first = await db.mutate('acc-events', 'device-a', [row], 1000);
     expect(first).toEqual([{ recordId: row.id, mutationId: row.mutationId, revision: 1 }]);
     expect(events).toEqual([['acc-events', [{ ...row, revision: 1 }]]]);
@@ -251,11 +265,34 @@ describe('sync v2 mutations', () => {
     const db = createSyncV2Store(file);
     const events: unknown[] = [];
     db.onChanges((accountId: string, changes: unknown) => events.push([accountId, changes]));
+    await seedAccount(file, 'acc-event-rollback');
     await db.mutate('acc-event-rollback', 'device-a', [row], 1000);
     await file.query("UPDATE device_sync_mutations SET expires_at = 0 WHERE account_id = 'acc-event-rollback' AND mutation_id = $1", [row.mutationId]);
     const fresh = { ...row, id: 'progress:abc:2', mutationId: 'rolled-back' };
     await expect(db.mutate('acc-event-rollback', 'device-a', [fresh, row], 2000)).rejects.toMatchObject({ code: 'mutation_expired' });
     expect(events).toHaveLength(1);
     expect(await db.pull('acc-event-rollback', 0)).toHaveLength(1);
+  });
+
+  it('refuses a write whose account was deleted while the request body was being read', async () => {
+    const { file, app, headers } = await httpApp();
+    const saved = await call(app, '/v2/sync', { headers, json: { since: 0, records: [row] } });
+    expect(saved.status).toBe(200);
+    // what POST /v1/account/delete leaves behind: no owner row and no sync rows of this account
+    await file.query("DELETE FROM device_sync_changes WHERE account_id = 'acc-v2-http'");
+    await file.query("DELETE FROM device_sync_mutations WHERE account_id = 'acc-v2-http'");
+    await file.query("DELETE FROM device_sync WHERE account_id = 'acc-v2-http'");
+    await file.query("DELETE FROM device_sync_counters WHERE account_id = 'acc-v2-http'");
+    await file.query("DELETE FROM accounts WHERE id = 'acc-v2-http'");
+    const late = await call(app, '/v2/sync', {
+      headers,
+      json: { since: 1, records: [{ ...row, id: 'progress:abc:9', key: 'abc:9', mutationId: 'late-body' }] },
+    });
+    expect(late.status).toBe(401);
+    expect(late.data.error).toBe('revoked');
+    for (const table of ['device_sync', 'device_sync_counters', 'device_sync_changes', 'device_sync_mutations']) {
+      const rows = await file.query('SELECT count(*)::int AS n FROM ' + table + " WHERE account_id = 'acc-v2-http'");
+      expect(rows.rows[0].n, table).toBe(0);
+    }
   });
 });

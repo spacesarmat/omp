@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activate, createSubscription, ensureTelegramAccount } from '../src/logic.mjs';
+import { deviceKey } from '../src/desk.mjs';
 import { createApp } from '../src/server.mjs';
 import { emptyState } from '../src/state.mjs';
 import { readState, testStore, writeState } from './pg';
@@ -21,6 +22,22 @@ async function setup(tag) {
     ...state,
     payments: [{ id: 'pay-1', accountId: opened.account.id, operationId: 'op-1', amount: '150', currency: 'RUB', at: NOW }],
     supportMessages: [{ id: 'msg-1', telegramId: TID, text: 'my invoice please', direction: 'in', at: NOW, via: 'bot' }],
+    // documents the collections spec does not know: they are stored in legacy_state
+    webhooks: [{ id: 'wh-1', kind: 'missing', operationId: 'op-9', label: 'new:' + opened.account.id, amount: '150', at: NOW }],
+    subsFindings: { [opened.account.id]: { rows: [{ subId: 'sub-1', hash: 'ab12' }] }, 'acc-keep': { rows: [{ subId: 'sub-2', hash: 'cd34' }] } },
+    deskEvents: [
+      { name: 'open', at: NOW, key: 'dk-1', accountId: opened.account.id, version: '0.30.5' },
+      { name: 'open', at: NOW, key: 'dk-2', accountId: 'acc-keep', version: '0.30.4' },
+    ],
+    deskVersions: {
+      'dk-1': { version: '0.30.5', at: NOW, accountId: opened.account.id },
+      'dk-2': { version: '0.30.4', at: NOW, accountId: 'acc-keep' },
+    },
+    crashReports: [
+      { id: 'cr-1', groupId: 'g1', device: deviceKey(DEV), at: NOW, message: 'boom ' + opened.account.id },
+      { id: 'cr-2', groupId: 'g1', device: deviceKey('other-device'), at: NOW, message: 'unrelated' },
+    ],
+    crashGroups: [{ id: 'g1', count: 2, devices: [deviceKey(DEV), deviceKey('other-device')], occurrences: [{ id: 'cr-1', device: deviceKey(DEV) }] }],
   };
   await writeState(store, state);
   // copies the state snapshot never sees: an archived support message, an archived audit row that names the
@@ -160,6 +177,18 @@ describe('POST /v1/account/delete', () => {
     const kept = await t.store.query('SELECT detail, account_id FROM audit WHERE id = $1', ['aud-keep']);
     expect(kept.rows[0].account_id).toBe('acc-other');
     expect(kept.rows[0].detail).toBe('other account');
+    // state documents that have no collection table are cleaned too
+    const after = await readState(t.store);
+    expect(Object.keys(after.subsFindings)).toEqual(['acc-keep']);
+    expect(after.deskEvents.map((e: { key: string }) => e.key)).toEqual(['dk-2']);
+    expect(Object.keys(after.deskVersions)).toEqual(['dk-2']);
+    expect(after.crashReports.map((r: { id: string }) => r.id)).toEqual(['cr-2']);
+    expect(after.crashGroups[0].devices).toEqual([deviceKey('other-device')]);
+    expect(JSON.stringify(after.crashGroups[0].occurrences)).not.toContain(deviceKey(DEV));
+    // the webhook label is gone from the table as well, so a later write cannot bring the id back
+    const hooks = await t.store.query('SELECT label FROM webhook_problems WHERE id = $1', ['wh-1']);
+    expect(String(hooks.rows[0].label)).not.toContain(t.accountId);
+    expect(String(hooks.rows[0].label)).toContain('anon-');
   });
 
   it('the same token cannot delete twice', async () => {
@@ -168,5 +197,129 @@ describe('POST /v1/account/delete', () => {
     expect(first.status).toBe(200);
     const second = await call(t.app, { ack: 'true' }, t.token);
     expect(second.status).toBe(401);
+  });
+});
+
+/**
+ * An account that never had a subscription has no device token, so the deletion is confirmed by the code the
+ * bot sends to the linked Telegram chat. These cases use their own IP and device: the rate buckets are
+ * process-wide, and the suite above already spent the shared ones.
+ */
+describe('deletion by a Telegram code', () => {
+  const TID2 = '515151';
+  const DEV2 = 'e'.repeat(32);
+  const IP2 = '95.24.113.77';
+
+  async function linkOnly(tag: string) {
+    const store = await testStore(tag);
+    const opened = ensureTelegramAccount(emptyState(), TID2, NOW);
+    let state = {
+      ...opened.state,
+      settings: { ...opened.state.settings, botToken: 'bot-token' },
+      accounts: opened.state.accounts.map((a: { id: string }) => (a.id === opened.account.id ? { ...a, linkedDevices: [DEV2] } : a)),
+    };
+    await writeState(store, state);
+    const letters: string[] = [];
+    const app = createApp(
+      store,
+      async (_req: unknown, init?: { body?: string }) => {
+        letters.push(String((init && init.body) || ''));
+        return { ok: true, status: 200, text: async () => '{"ok":true}', json: async () => ({ ok: true }) };
+      },
+      { env: {} },
+    );
+    return { store, app, letters, accountId: opened.account.id };
+  }
+
+  async function post(app: (req: unknown, res: unknown) => Promise<void>, path: string, body: unknown) {
+    const res = mockRes();
+    await app(
+      {
+        method: 'POST',
+        url: path,
+        headers: {
+          'x-forwarded-proto': 'https',
+          'content-type': 'application/json',
+          'x-forwarded-for': IP2,
+          'x-device-id': DEV2,
+        },
+        socket: { remoteAddress: '127.0.0.1' },
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from(JSON.stringify(body));
+        },
+      },
+      res,
+    );
+    let data: any = null;
+    try {
+      data = JSON.parse(res.body);
+    } catch {
+      data = res.body;
+    }
+    return { status: res.status, data };
+  }
+
+  it('asks the bot for a code and deletes the account with it', async () => {
+    const t = await linkOnly('adlc_ok');
+    const asked = await post(t.app, '/v1/account/code', {});
+    expect(asked.status).toBe(200);
+    expect(asked.data.sent).toBe(true);
+    expect(t.letters.length).toBe(1);
+    const letter = JSON.parse(t.letters[0]) as { chat_id?: string; text?: string };
+    expect(letter.chat_id).toBe(TID2);
+    const digits = String((String(letter.text).match(/(\d{6})/) || [])[1] || '');
+    expect(digits).toHaveLength(6);
+    expect(digits).not.toBe(TID2);
+    const state = await readState(t.store);
+    expect(Object.keys(state.deleteCodes || {})).toEqual([t.accountId]);
+    const gone = await post(t.app, '/v1/account/delete', { ack: 'true', code: digits });
+    expect(gone.status).toBe(200);
+    const after = await readState(t.store);
+    expect(after.accounts.some((a: { id: string }) => a.id === t.accountId)).toBe(false);
+    // the code is single-use and dies with the account
+    expect(Object.keys(after.deleteCodes || {})).toEqual([]);
+  });
+
+  it('refuses a wrong code and keeps the account', async () => {
+    const t = await linkOnly('adlc_bad');
+    const asked = await post(t.app, '/v1/account/code', {});
+    expect(asked.status).toBe(200);
+    const wrong = await post(t.app, '/v1/account/delete', { ack: 'true', code: '000000' });
+    expect(wrong.status).toBe(401);
+    expect(wrong.data.error).toBe('bad_code');
+    const state = await readState(t.store);
+    expect(state.accounts.some((a: { id: string }) => a.id === t.accountId)).toBe(true);
+    expect(state.deleteCodes[t.accountId].tries).toBe(1);
+  });
+
+  it('refuses a device that no account links to', async () => {
+    const t = await linkOnly('adlc_dev');
+    const res = await t.app(
+      {
+        method: 'POST',
+        url: '/v1/account/code',
+        headers: { 'x-forwarded-proto': 'https', 'content-type': 'application/json', 'x-forwarded-for': '95.24.113.88', 'x-device-id': 'f'.repeat(32) },
+        socket: { remoteAddress: '127.0.0.1' },
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from('{}');
+        },
+      },
+      mockRes(),
+    );
+    expect(res).toBeUndefined();
+    expect(t.letters.length).toBe(0);
+    const state = await readState(t.store);
+    expect(Object.keys(state.deleteCodes || {})).toEqual([]);
+  });
+
+  it('drops the code after its lifetime', async () => {
+    const t = await linkOnly('adlc_ttl');
+    const asked = await post(t.app, '/v1/account/code', {});
+    expect(asked.status).toBe(200);
+    const at = (await readState(t.store)).deleteCodes[t.accountId].at;
+    await t.store.update((cur: any) => ({ state: { ...cur, deleteCodes: { [t.accountId]: { ...cur.deleteCodes[t.accountId], at: at - 11 * 60 * 1000 } } }, result: true }));
+    const late = await post(t.app, '/v1/account/delete', { ack: 'true', code: '123456' });
+    expect(late.status).toBe(401);
+    expect(late.data.error).toBe('expired');
   });
 });

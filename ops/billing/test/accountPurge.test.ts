@@ -45,6 +45,27 @@ function fixture() {
       { id: 'aud-1', accountId: ME, action: 'device.unbind', detail: 'device dev-1 of ' + ME, actor: { kind: 'admin', id: '777', label: 'Andy' }, at: 5, live: true },
       // unlinkDeviceTelegram writes the account into actor and detail only (logic.mjs:2444)
       { id: 'aud-2', action: 'tg_unlink', detail: ME + ' dev-1234', actor: { kind: 'user', id: ME, label: 'Andrey ' + TID }, at: 6, diff: [{ field: 'telegramId', was: TID, now: '', source: ME }] },
+      // the admin panel logs an issued code without accountId, the id sits in detail (server.mjs:2553)
+      { id: 'aud-3', action: 'issue', detail: ME, actor: { kind: 'admin', id: '777', label: 'Andy' }, at: 7 },
+      // a longer Telegram id that contains this one as a substring must not be rewritten
+      { id: 'aud-4', accountId: OTHER, action: 'support', detail: 'telegram 1' + TID + '0 asked', actor: { kind: 'admin', id: '777', label: 'Andy' }, at: 8 },
+    ],
+    webhooks: [
+      { id: 'wh-1', kind: 'missing', operationId: 'op-9', label: 'new:' + ME, amount: '199', at: 5 },
+      { id: 'wh-2', kind: 'missing', operationId: 'op-8', label: 'new:' + OTHER, amount: '99', at: 6 },
+    ],
+    subsFindings: { [ME]: { rows: [{ subId: 'sub-mine', hash: 'ab12' }], announced: {} }, [OTHER]: { rows: [{ subId: 'sub-other', hash: 'cd34' }] } },
+    deskEvents: [
+      { name: 'open', at: 1, key: 'dk-1', accountId: ME, version: '0.30.5' },
+      { name: 'open', at: 2, key: 'dk-2', accountId: OTHER, version: '0.30.4' },
+    ],
+    deskVersions: { 'dk-1': { version: '0.30.5', at: 1, accountId: ME }, 'dk-2': { version: '0.30.4', at: 2, accountId: OTHER } },
+    crashReports: [
+      { id: 'cr-1', groupId: 'g1', device: 'abcd1234ef567890', at: 1, message: 'boom of ' + ME },
+      { id: 'cr-2', groupId: 'g1', device: 'ffff000011112222', at: 2, message: 'other boom' },
+    ],
+    crashGroups: [
+      { id: 'g1', count: 2, devices: ['abcd1234ef567890', 'ffff000011112222'], occurrences: [{ id: 'cr-1', device: 'abcd1234ef567890' }, { id: 'cr-2', device: 'ffff000011112222' }] },
     ],
     donations: [{ id: 'don-1', accountId: ME, telegramId: TID, displayName: 'Andrey', showName: true, nameHidden: false, comment: 'keep it up', commentHidden: false, amountRub: 300, at: 5, payUrl: 'https://pay.example/d1', webUrl: 'https://lk.example/d1' }],
     promos: [{ id: 'promo-1', code: 'P1', days: 30, maxUses: 5, uses: [{ id: 'u-1', accountId: ME, at: 5, subscriptionId: 'sub-mine', code: 'P1' }, { id: 'u-2', accountId: OTHER, at: 6, subscriptionId: 'sub-other', code: 'P1' }] }],
@@ -84,7 +105,8 @@ describe('purgeAccount', () => {
     expect(state.attempts[0].accountId).toBe(pseudo);
 
     expect(state.audit[0].accountId).toBe(pseudo);
-    expect(state.audit[0].actor).toEqual({ kind: 'anon', id: pseudo });
+    // the admin who performed the action is not the deleted person: their attribution stays
+    expect(state.audit[0].actor).toEqual({ kind: 'admin', id: '777', label: 'Andy' });
     expect(state.audit[0].detail).not.toContain(ME);
     expect(state.audit[0].detail).toContain(pseudo);
 
@@ -123,14 +145,73 @@ describe('purgeAccount', () => {
   });
 
   it('leaves no trace of the identifiers in the kept collections', () => {
-    const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
-    for (const name of ['payments', 'purchases', 'attempts', 'audit', 'donations', 'promos']) {
+    const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET, crashHashes: ['abcd1234ef567890'] });
+    for (const name of [
+      'payments',
+      'purchases',
+      'attempts',
+      'audit',
+      'webhooks',
+      'donations',
+      'promos',
+      'subsFindings',
+      'deskEvents',
+      'deskVersions',
+      'crashReports',
+      'crashGroups',
+    ]) {
       const json = JSON.stringify(state[name]);
       expect(json, name).not.toContain(ME);
-      expect(json, name).not.toContain(TID);
+      // the fixture keeps one longer Telegram id on purpose, so only a standalone id counts as a leak
+      expect(new RegExp('(?<!\\d)' + TID + '(?!\\d)').test(json), name + ' telegram id').toBe(false);
       expect(json, name).not.toContain('andrey');
       expect(json, name).not.toContain('a@example.test');
     }
+  });
+
+  it('does not rewrite a Telegram id that merely contains this one', () => {
+    const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    const row = state.audit.find((a) => a.id === 'aud-4') as any;
+    expect(row.detail).toBe('telegram 1' + TID + '0 asked');
+    expect(row.accountId).toBe(OTHER);
+    expect(row.actor).toEqual({ kind: 'admin', id: '777', label: 'Andy' });
+  });
+
+  it('redacts an audit row that stores the id only in detail', () => {
+    const { state, pseudo } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    const row = state.audit.find((a) => a.id === 'aud-3') as any;
+    expect(row.detail).toBe(pseudo);
+    expect(row.actor).toEqual({ kind: 'admin', id: '777', label: 'Andy' });
+  });
+
+  it('pseudonymizes the webhook cache too, because the store caches the state it was given', () => {
+    const { state, pseudo } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    expect(state.webhooks.find((w) => w.id === 'wh-1').label).toBe('new:' + pseudo);
+    expect(state.webhooks.find((w) => w.id === 'wh-2').label).toBe('new:' + OTHER);
+  });
+
+  it('drops the account from the documents that live outside the collections spec', () => {
+    const { state, counts } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    expect(Object.keys(state.subsFindings)).toEqual([OTHER]);
+    expect(state.subsFindings[OTHER].rows[0].subId).toBe('sub-other');
+    expect(state.deskEvents.map((e) => e.key)).toEqual(['dk-2']);
+    expect(Object.keys(state.deskVersions)).toEqual(['dk-2']);
+    expect(counts).toMatchObject({ findings: 1, deskEvents: 1 });
+  });
+
+  it('unlinks the crash reports of this account devices', () => {
+    const { state, counts } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET, crashHashes: ['abcd1234ef567890'] });
+    expect(state.crashReports.map((r) => r.id)).toEqual(['cr-2']);
+    expect(state.crashGroups[0].devices).toEqual(['ffff000011112222']);
+    expect(state.crashGroups[0].occurrences.map((o) => o.id)).toEqual(['cr-2']);
+    // the aggregate counters are not personal data and stay
+    expect(state.crashGroups[0].count).toBe(2);
+    expect(counts.crashReports).toBe(1);
+  });
+
+  it('keeps crash reports when the caller passes no device hashes', () => {
+    const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    expect(state.crashReports.map((r) => r.id)).toEqual(['cr-1', 'cr-2']);
   });
 
   it('does not touch anyone else', () => {
