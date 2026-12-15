@@ -225,6 +225,29 @@ describe('progress store', () => {
     ];
     expect(continueWatching(list)[0].fileIndex).toBe(4);
   });
+  it('keeps the folder season when the name gives only an episode', () => {
+    // fileEpisodes reads «- 05» as an episode but no season; the season lives in the folder name, and without it
+    // S01E05 would outrank S02E01
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Season 1/Show - 05.mkv', length: 1 },
+        { id: 2, path: 'Season 2/Show - 01.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+    serverViewed.value = [
+      { hash: H, file_index: 2, timecode: 300 },
+      { hash: H, file_index: 1, timecode: 400 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+  });
   it('keeps a local row ahead of a server mark of the same show', () => {
     // a server mark has no time and no duration, and continueCards drops such a row: overriding a local row
     // with it would remove the card instead of moving it forward

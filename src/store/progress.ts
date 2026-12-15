@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { loadJson, saveJson, isObject } from './storage';
 import { fileEpisodes } from '../lib/categoryCheck';
+import { parseEpisode } from '../lib/episodes';
 import { torrentFiles } from '../lib/torrentName';
 import { putDeviceRecords, deviceRecords } from './deviceDb';
 import type { SyncRecord } from './syncMerge';
@@ -288,7 +289,11 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     }
     const e = fileEpisodes(path);
     if (!e || !e.episodes.length) return -1;
-    return (e.season === null ? 0 : e.season) * 1000 + e.episodes[0];
+    // `fileEpisodes` reads the season from the file name, so for «Season 1/Show - 05.mkv» it returns the episode
+    // without a season; the folder season comes from parseEpisode. Without this a pack of two seasons would rank
+    // S01E05 above S02E01.
+    const season = e.season === null ? parseEpisode(path).season : e.season;
+    return (season === null ? 0 : season) * 1000 + e.episodes[0];
   };
   const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
     a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
