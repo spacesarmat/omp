@@ -168,13 +168,16 @@ describe('landing SEO', () => {
       ...PAGES.map((p) => p.url),
       `${ORIGIN}/privacy`,
       `${ORIGIN}/privacy/en`,
+      `${ORIGIN}/terms`,
+      `${ORIGIN}/terms/en`,
     ]);
     const homeAlts = [...LANGS.map((l) => `${l} ${l === 'ru' ? ORIGIN + '/' : ORIGIN + '/' + l + '/'}`), `x-default ${ORIGIN}/`];
-    const privacyAlts = [`ru ${ORIGIN}/privacy`, `en ${ORIGIN}/privacy/en`, `x-default ${ORIGIN}/privacy`];
+    const legalAlts = (name) => [`ru ${ORIGIN}/${name}`, `en ${ORIGIN}/${name}/en`, `x-default ${ORIGIN}/${name}`];
     for (const url of sitemap.getElementsByTagName('url')) {
       const loc = url.getElementsByTagName('loc')[0]?.textContent ?? '';
       const alts = [...url.getElementsByTagName('xhtml:link')].map((l) => `${l.getAttribute('hreflang')} ${l.getAttribute('href')}`);
-      expect(alts).toEqual(loc.includes('/privacy') ? privacyAlts : homeAlts);
+      const want = loc.includes('/privacy') ? legalAlts('privacy') : loc.includes('/terms') ? legalAlts('terms') : homeAlts;
+      expect(alts).toEqual(want);
     }
   });
 });

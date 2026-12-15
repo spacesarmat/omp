@@ -888,7 +888,8 @@ async function accountDeletePost(ctx) {
       actor: { kind: 'anon', id: purged.pseudo },
       accountId: purged.pseudo,
     });
-    return { state: audited, result: purged.counts, after: (q) => purgeAccountSql(q, accountId) };
+    // store.update hands the after-hook a client object with a .query method, the purge module takes a function
+    return { state: audited, result: purged.counts, after: (q) => purgeAccountSql((sql, params) => q.query(sql, params), accountId) };
   });
   if (ctx.audit) await ctx.audit('account_delete', 'account ' + deviceKey(accountId).slice(0, 8), 'device');
   publishAdmin({ type: 'users' });
