@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { loadJson, saveJson, isObject } from './storage';
+import { parseEpisode } from '../lib/episodes';
 import { putDeviceRecords, deviceRecords } from './deviceDb';
 import type { SyncRecord } from './syncMerge';
 import { recordsFromProgress } from './migrateRemembered';
@@ -264,32 +265,48 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     })
     .filter((e) => byHash[e.hash] && e.progress.time >= MIN_RESUME && (e.progress.open || ratio(e.progress) < WATCHED_RATIO))
     .sort((a, b) => b.progress.updated - a.progress.updated);
-  const server = serverViewed.value
-    .filter((e) => byHash[e.hash] && typeof e.timecode === 'number' && e.timecode >= MIN_RESUME && !local[key(e.hash, e.file_index)])
-    .map((e) => ({ hash: e.hash, fileIndex: e.file_index, progress: { time: e.timecode as number, duration: 0, updated: 0 } }));
-  // One row per hash. TorrServer stores only `file_index -> timecode` (settings.Viewed has no timestamp and
-  // ListViewed walks a Go map, so its order is random), so a server mark cannot be compared by freshness with a
-  // local one. The only honest comparison is how far the viewer got: the further file wins, and a tie keeps the
-  // local row, which is the one that carries a real `updated`. Hashes stay in local-recency order, server-only
-  // ones after them - unchanged, because nothing dates them.
-  const chosen: { [h: string]: { hash: string; fileIndex: number; progress: Progress } } = {};
-  const order: string[] = [];
-  const offer = (e: { hash: string; fileIndex: number; progress: Progress }): void => {
-    const cur = chosen[e.hash];
-    if (!cur) {
-      chosen[e.hash] = e;
-      order.push(e.hash);
-      return;
+  // TorrServer keeps `file_index -> timecode` in a Go map, so /viewed returns the marks of one show in an
+  // arbitrary order, and taking the first of them meant taking a random episode. Rank the marks of a show by the
+  // episode its file path names: in a multi-season pack S02E01 can be file 1 while S01E05 is file 3, so the file
+  // number alone is not an order and the path is. Without an episode in the name the file number is the only
+  // signal left. Local rows still come first: a server mark carries neither a timestamp nor a duration, and
+  // continueCards drops a row whose updated is 0 or whose duration is unknown, so replacing a local row with a
+  // server one would delete the card instead of improving it.
+  const filePath = (t: Torrent, idx: number): string => {
+    const files = t.file_stats || [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (f && f.id === idx && typeof f.path === 'string') return f.path;
     }
-    if (e.fileIndex > cur.fileIndex) chosen[e.hash] = e;
+    return '';
   };
-  entries.forEach(offer);
-  server.forEach(offer);
+  const rankOf = (t: Torrent, idx: number): number => {
+    const e = parseEpisode(filePath(t, idx));
+    return e.season === null && e.episode === null ? idx : (e.season || 0) * 1000 + (e.episode || 0);
+  };
+  const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
+  serverViewed.value.forEach((e) => {
+    const t = byHash[e.hash];
+    if (!t) return;
+    if (typeof e.timecode !== 'number' || e.timecode < MIN_RESUME) return;
+    if (local[key(e.hash, e.file_index)]) return;
+    const cur = best[e.hash];
+    const rank = rankOf(t, e.file_index);
+    if (cur && cur.rank >= rank) return;
+    best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank };
+  });
+  const server = Object.keys(best).map((h) => ({
+    hash: h,
+    fileIndex: best[h].fileIndex,
+    progress: { time: best[h].timecode, duration: 0, updated: 0 },
+  }));
+  const all = entries.concat(server);
+  const seen: { [h: string]: boolean } = {};
   const out: { torrent: Torrent; fileIndex: number; progress: Progress }[] = [];
-  order.forEach((h) => {
-    if (out.length >= limit) return;
-    const e = chosen[h];
-    out.push({ torrent: byHash[h], fileIndex: e.fileIndex, progress: e.progress });
+  all.forEach((e) => {
+    if (seen[e.hash] || out.length >= limit) return;
+    seen[e.hash] = true;
+    out.push({ torrent: byHash[e.hash], fileIndex: e.fileIndex, progress: e.progress });
   });
   return out;
 }

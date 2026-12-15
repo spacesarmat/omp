@@ -6,7 +6,7 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
-- "Continue watching" no longer sticks on an old episode: when TorrServer knows a later one and this device only has an earlier one saved, the further episode is offered. Server marks carry no time - TorrServer stores just the file index and a position - so they cannot be compared by freshness and are compared by how far the viewer got. Films and local history behave as before
+- "Continue watching" no longer depends on the random order TorrServer answers with: among the server marks of one show the episode that is further by season and number in the file name is picked, not whichever happened to come first. Local history still outranks a server mark: the server stores neither a time nor a duration, and a row with those zeros would simply vanish from "Continue watching"
 
 ## 0.30.6-beta.1
 
