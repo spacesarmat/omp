@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { loadJson, saveJson, isObject } from './storage';
-import { parseEpisode } from '../lib/episodes';
+import { fileEpisodes } from '../lib/categoryCheck';
+import { torrentFiles } from '../lib/torrentName';
 import { putDeviceRecords, deviceRecords } from './deviceDb';
 import type { SyncRecord } from './syncMerge';
 import { recordsFromProgress } from './migrateRemembered';
@@ -267,23 +268,30 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     .sort((a, b) => b.progress.updated - a.progress.updated);
   // TorrServer keeps `file_index -> timecode` in a Go map, so /viewed returns the marks of one show in an
   // arbitrary order, and taking the first of them meant taking a random episode. Rank the marks of a show by the
-  // episode its file path names: in a multi-season pack S02E01 can be file 1 while S01E05 is file 3, so the file
-  // number alone is not an order and the path is. Without an episode in the name the file number is the only
-  // signal left. Local rows still come first: a server mark carries neither a timestamp nor a duration, and
-  // continueCards drops a row whose updated is 0 or whose duration is unknown, so replacing a local row with a
-  // server one would delete the card instead of improving it.
-  const filePath = (t: Torrent, idx: number): string => {
-    const files = t.file_stats || [];
+  // episode its file path names - the same read the phone card builder uses, `fileEpisodes` covers «S01E05»,
+  // «[05]», «- 05», «1x02» and ranges - and not by the file number: in a multi-season pack S02E01 can be file 1
+  // while S01E05 is file 3. Paths come from `torrentFiles`, because a library row often has no `file_stats` and
+  // the names live in `data` or in the copy this device saw. A file whose name carries no episode ranks below
+  // every file that does, and equal ranks fall back to the larger file number, so the choice never depends on the
+  // order the server happened to return. Local rows still come first: a server mark carries neither a timestamp
+  // nor a duration, and continueCards drops a row with `updated = 0` (src/lib/phoneContinue.ts:103), so replacing
+  // a local row with a server one would delete the card instead of moving it forward.
+  const rankOf = (t: Torrent, idx: number): number => {
+    const files = torrentFiles(t);
+    let path = '';
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      if (f && f.id === idx && typeof f.path === 'string') return f.path;
+      if (f && f.id === idx) {
+        path = typeof f.path === 'string' ? f.path : '';
+        break;
+      }
     }
-    return '';
+    const e = fileEpisodes(path);
+    if (!e || !e.episodes.length) return -1;
+    return (e.season === null ? 0 : e.season) * 1000 + e.episodes[0];
   };
-  const rankOf = (t: Torrent, idx: number): number => {
-    const e = parseEpisode(filePath(t, idx));
-    return e.season === null && e.episode === null ? idx : (e.season || 0) * 1000 + (e.episode || 0);
-  };
+  const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
+    a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
   const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
   serverViewed.value.forEach((e) => {
     const t = byHash[e.hash];
@@ -291,9 +299,9 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     if (typeof e.timecode !== 'number' || e.timecode < MIN_RESUME) return;
     if (local[key(e.hash, e.file_index)]) return;
     const cur = best[e.hash];
-    const rank = rankOf(t, e.file_index);
-    if (cur && cur.rank >= rank) return;
-    best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank };
+    const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
+    if (cur && !better(cand, cur)) return;
+    best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };
   });
   const server = Object.keys(best).map((h) => ({
     hash: h,
