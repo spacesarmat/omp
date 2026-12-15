@@ -30,7 +30,9 @@ import {
   sourceStats,
   usersFrom,
 } from './desk.mjs';
-import { dailySeries, redeemPromo, redeemReferralCode } from './logic.mjs';
+import { dailySeries, linkedAccount, logAudit, redeemPromo, redeemReferralCode } from './logic.mjs';
+import { DELETE_CODE_TTL_MS, accountCrashOwners, issueDeleteCode, purgeAccount, verifyDeleteCode } from './accountPurge.mjs';
+import { purgeAccountSql } from './db/pg/purgeSql.mjs';
 import { copyRecipient } from './bot.mjs';
 import { countNew, parseReport, recordFindings } from './subsFindings.mjs';
 import { betaCohort, broadcastAudience, crashAffectedUsers, crashDetail, crashDraft, crashLogText, crashReport, crashShotBytes, freshHourly, ingestCrash, setCrashStatus, versionSummary } from './crashIn.mjs';
@@ -46,6 +48,8 @@ const BROWSER_ROUTES = {
   '/v1/crash': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
   '/v1/subs/findings': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
   '/v2/sync/presence': { methods: 'GET, POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
+  '/v1/account/delete': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
+  '/v1/account/code': { methods: 'POST, OPTIONS', headers: 'X-Device-Id, Content-Type, Authorization' },
 };
 
 export function isBrowserRead(path) {
@@ -118,6 +122,8 @@ function want(path) {
     path === '/v1/presence' ||
     path === '/v1/crash' ||
     path === '/v1/subs/findings' ||
+    path === '/v1/account/delete' ||
+    path === '/v1/account/code' ||
     path === '/v1/promo' ||
     path === '/v1/rollout'
   );
@@ -131,6 +137,8 @@ export async function handleDesk(ctx) {
   if (path === '/v1/presence' && req.method === 'POST') return presence(ctx);
   if (path === '/v1/crash' && req.method === 'POST') return crashPost(ctx);
   if (path === '/v1/subs/findings' && req.method === 'POST') return subsFindingsPost(ctx);
+  if (path === '/v1/account/delete' && req.method === 'POST') return accountDeletePost(ctx);
+  if (path === '/v1/account/code' && req.method === 'POST') return accountCodePost(ctx);
   if (path === '/v1/promo' && req.method === 'POST') return promoPost(ctx);
   if (path === '/v1/rollout' && req.method === 'GET') return rollout(ctx);
   const admin = ctx.adminOf(req);
@@ -821,6 +829,197 @@ async function subsFindingsPost(ctx) {
   publishAdmin({ type: 'subs' });
   subsSend(ctx, 200, { ok: true, stored: before });
   return true;
+}
+
+/**
+ * RuStore п. 5.4: a person deletes their own account from inside the app. Proof of control is the device token
+ * of a bound device, so the body only carries the acknowledgement the confirmation sheet asks for. The account's
+ * own rows leave the database; accounting rows stay and lose the identifiers (accountPurge.mjs).
+ */
+async function accountDeletePost(ctx) {
+  const now = Date.now();
+  const ip = ctx.clientIp ? ctx.clientIp(ctx.req) : '';
+  // the IP slot first: a fresh X-Device-Id must not buy another attempt
+  if (!allowRate('adl:' + (ip || 'unknown'), now, 10, 60 * 1000)) {
+    accountSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  const body = await ctx.readBody(ctx.req);
+  // the phone client posts string fields, a hand-written caller may post a boolean
+  if (!body || (body.ack !== true && String(body.ack) !== 'true')) {
+    accountSend(ctx, 400, { error: 'ack_required' });
+    return true;
+  }
+  const token = String(ctx.req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const rawDevice = String(ctx.req.headers['x-device-id'] || '').slice(0, 128);
+  // п. 5.4 must also work for an account without a subscription, and such an account has no device token: the
+  // second proof is the code the bot sent to the linked Telegram chat (accountCodePost).
+  const code = String((body && body.code) || '').replace(/\D/g, '').slice(0, 6);
+  if (!token && !code) {
+    accountSend(ctx, 401, { error: 'token_required' });
+    return true;
+  }
+  const secret = await ctx.tokenSecret();
+  const state = await ctx.store.read();
+  let accountId = '';
+  if (token) {
+    const caller = await ctx.deviceCaller(state, token, rawDevice, now);
+    if (!caller || caller.error) {
+      accountSend(ctx, 401, { error: (caller && caller.error) || 'bad_token' });
+      return true;
+    }
+    const sub = state.subscriptions.find((s) => caller.code && s.id === caller.code.subscriptionId);
+    accountId = sub ? sub.accountId : '';
+    if (!accountId && caller.rowId && ctx.store.registry) {
+      // a device whose subscription row is already gone: the registry row still names the account
+      const row = await ctx.store.registry.deviceRow(caller.rowId);
+      accountId = row && row.account_id ? String(row.account_id) : '';
+    }
+  } else {
+    if (!rawDevice) {
+      accountSend(ctx, 400, { error: 'bad_device' });
+      return true;
+    }
+    const checked = await ctx.store.update((cur) => {
+      const fresh = linkedAccount(cur, rawDevice);
+      if (!fresh) return { state: cur, result: { ok: false, error: 'no_account' } };
+      const out = verifyDeleteCode(cur, { accountId: fresh.id, code, secret, now });
+      return { state: out.state, result: { ok: out.ok === true, error: out.error || '', accountId: fresh.id } };
+    });
+    if (!checked || !checked.ok) {
+      accountSend(ctx, 401, { error: (checked && checked.error) || 'bad_code' });
+      return true;
+    }
+    accountId = checked.accountId;
+  }
+  if (!accountId) {
+    accountSend(ctx, 401, { error: 'no_account' });
+    return true;
+  }
+  const device = rawDevice ? deviceKey(rawDevice) : '';
+  if (device && !allowRate('add:' + device, now, 3, 60 * 60 * 1000)) {
+    accountSend(ctx, 429, { error: 'rate' });
+    return true;
+  }
+  const account = (state.accounts || []).find((a) => a && a.id === accountId) || {};
+  const telegramId = String(account.telegramId || '');
+  // a revoked device is gone from codes and linkedDevices but still names the account in the registry; its
+  // reports belong to this account only up to the moment the binding ended, because the same phone can be
+  // reactivated under another account
+  let registryRows = [];
+  if (ctx.store.query) {
+    try {
+      const rows = await ctx.store.query('SELECT device_id, status, bound_at, revoked_at FROM devices WHERE account_id = $1', [accountId]);
+      registryRows = rows.rows || [];
+    } catch (e) {
+      registryRows = [];
+    }
+  }
+  const out = await ctx.store.update(async (cur) => {
+    // the device list is read from the transaction's own snapshot: a link stored a moment ago still names a
+    // device of this account, and an account without a subscription is known only by linkedDevices
+    const owners = accountCrashOwners(cur, accountId, registryRows);
+    const purged = purgeAccount(cur, { accountId, telegramId, secret, crashHashes: owners.hashes, crashPast: owners.past });
+    // the trail of the deletion itself carries the pseudonym, never the identifiers it just removed
+    const audited = logAudit(purged.state, {
+      action: 'account.delete',
+      detail: purged.pseudo,
+      now,
+      actor: { kind: 'anon', id: purged.pseudo },
+      accountId: purged.pseudo,
+    });
+    // store.update hands the after-hook a client object with a .query method, the purge module takes a function
+    return {
+      state: audited,
+      result: purged.counts,
+      after: (q) => purgeAccountSql((sql, params) => q.query(sql, params), { accountId, telegramId, pseudo: purged.pseudo }),
+    };
+  });
+  // the account is already deleted and its own audit row was written inside that transaction, so a failure of
+  // this extra trail line must not turn a finished deletion into a 500 with no events and no answer
+  if (ctx.audit) {
+    try {
+      await ctx.audit('account_delete', 'account ' + deviceKey(accountId).slice(0, 8), 'device');
+    } catch (e) {
+      /* the deletion is committed; the extra line is not worth a failed answer */
+    }
+  }
+  publishAdmin({ type: 'users' });
+  publishAdmin({ type: 'desk' });
+  accountSend(ctx, 200, { ok: true, removed: out });
+  return true;
+}
+
+/**
+ * RuStore п. 5.4 for an account that has no subscription, and therefore no device token: the proof moves to
+ * Telegram. The code goes to the chat of the account this device is linked to, so only a person who can read
+ * that chat can finish the deletion. The answer never says whether the device is known: a probe must not learn
+ * which accounts exist.
+ */
+async function accountCodePost(ctx) {
+  const now = Date.now();
+  const ip = ctx.clientIp ? ctx.clientIp(ctx.req) : '';
+  if (!allowRate('acq:' + (ip || 'unknown'), now, 10, 60 * 1000)) {
+    accountSend(ctx, 429, { error: 'rate' }, '/v1/account/code');
+    return true;
+  }
+  await ctx.readBody(ctx.req);
+  const rawDevice = String(ctx.req.headers['x-device-id'] || '').slice(0, 128);
+  const device = rawDevice ? deviceKey(rawDevice) : '';
+  if (!device || !allowRate('acs:' + device, now, 3, 60 * 60 * 1000)) {
+    accountSend(ctx, rawDevice ? 429 : 400, { error: rawDevice ? 'rate' : 'bad_device' }, '/v1/account/code');
+    return true;
+  }
+  const state = await ctx.store.read();
+  const known = linkedAccount(state, rawDevice);
+  const telegramId = known ? String(known.telegramId || '') : '';
+  if (!known || !telegramId) {
+    accountSend(ctx, 404, { error: 'not_linked' }, '/v1/account/code');
+    return true;
+  }
+  const secret = await ctx.tokenSecret();
+  const issued = await ctx.store.update((cur) => {
+    const fresh = linkedAccount(cur, rawDevice);
+    if (!fresh || String(fresh.telegramId || '') !== telegramId) return { state: cur, result: null };
+    const out = issueDeleteCode(cur, { accountId: fresh.id, deviceId: rawDevice, secret, now });
+    return { state: out.state, result: { code: out.code, lang: fresh.lang || 'ru' } };
+  });
+  if (!issued || !issued.code) {
+    accountSend(ctx, 404, { error: 'not_linked' }, '/v1/account/code');
+    return true;
+  }
+  try {
+    const delivered = ctx.sendUser ? await ctx.sendUser(telegramId, { text: deleteCodeText(issued.lang, issued.code), parseMode: '', inline: false, media: null }) : null;
+    // telegramSend answers { ok: false } for a blocked bot instead of throwing, so the result is the only proof
+    if (!delivered || delivered.ok !== true) {
+      accountSend(ctx, 502, { error: 'send_failed' }, '/v1/account/code');
+      return true;
+    }
+  } catch (e) {
+    // the code is stored and useless without the letter: say so, the person can ask again
+    accountSend(ctx, 502, { error: 'send_failed' }, '/v1/account/code');
+    return true;
+  }
+  accountSend(ctx, 200, { ok: true, sent: true, ttlMs: DELETE_CODE_TTL_MS }, '/v1/account/code');
+  return true;
+}
+
+/** The safety letter. Bot copy lives in admin templates; a code notice stays fixed text in two languages. */
+export function deleteCodeText(lang, code) {
+  const digits = String(code || '').slice(0, 6);
+  if (lang === 'en') {
+    return 'OMP account deletion code: ' + digits + '\nIt works for 10 minutes. If you did not ask for it, ignore this message.';
+  }
+  return 'Код удаления аккаунта OMP: ' + digits + '\nДействует 10 минут. Если ты его не запрашивал - просто игнорируй это сообщение.';
+}
+
+function accountSend(ctx, status, value, route) {
+  ctx.send(
+    ctx.res,
+    status,
+    JSON.stringify(value),
+    browserReadCors(route || '/v1/account/delete', { 'content-type': 'application/json; charset=utf-8' }),
+  );
 }
 
 function safePayload(text) {

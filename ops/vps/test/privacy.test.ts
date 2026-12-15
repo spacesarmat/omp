@@ -138,6 +138,10 @@ describe('privacy policy pages', () => {
       }
       expect(hrefs.some((h) => h.includes('mailto:'))).toBe(true);
       expect(hrefs.some((h) => h.includes('t.me/OMPBILLINGBOT'))).toBe(true);
+      // RuStore п. 5.4: the policy must point at the in-app action, not only at writing to the developer
+      const whole = page.body?.textContent || '';
+      expect(/Настройки → Аккаунт|Settings → Account/.test(whole), 'in-app path').toBe(true);
+      expect(/пять лет|five years/.test(whole), 'payment retention term').toBe(true);
     }
   });
 

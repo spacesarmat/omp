@@ -68,7 +68,7 @@ export function applySync(current, incoming) {
   return { rows: Object.keys(map).map((id) => map[id]), changed };
 }
 
-export function createSyncStore(query) {
+export function createSyncStore(query, withClient) {
   return {
     async pull(accountId, sinceSeq) {
       const res = await query(
@@ -112,11 +112,21 @@ export function createSyncStore(query) {
     async seen(accountId, deviceId, at) {
       const id = String(deviceId || '');
       if (!id) return;
-      await query(
+      const sql =
         'INSERT INTO device_sync_seen (account_id, device_id, seen_at) VALUES ($1, $2, $3)' +
-          ' ON CONFLICT (account_id, device_id) DO UPDATE SET seen_at = EXCLUDED.seen_at',
-        [accountId, id, at],
-      );
+        ' ON CONFLICT (account_id, device_id) DO UPDATE SET seen_at = EXCLUDED.seen_at';
+      if (typeof withClient !== 'function') {
+        await query(sql, [accountId, id, at]);
+        return;
+      }
+      // The route authorizes before it has read the body, so the account can be deleted while the request is in
+      // flight, and this write happens after the mutation has already committed. Locking the account row in the
+      // same transaction serializes us with that deletion (deviceSyncV2.mjs uses the same rule).
+      await withClient(async (tx) => {
+        const owner = await tx('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [String(accountId || '')]);
+        if (!owner.rows.length) return;
+        await tx(sql, [accountId, id, at]);
+      });
     },
   };
 }

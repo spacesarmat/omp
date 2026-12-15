@@ -1600,7 +1600,9 @@ export function createApp(file, fetchImpl, opts) {
   const seedTransport = (opts && opts.seedTransport) || defaultSeedTransport();
   const seedCache = (opts && opts.seedCache) || (typeof store.query === 'function' ? createPgSeedCache(store) : createMemorySeedCache());
   const playback = (opts && opts.playback) || (typeof store.query === 'function' ? createPlaybackStore(store) : null);
-  const syncDb = (opts && opts.syncDb) || (typeof store.query === 'function' ? createSyncStore(store.query.bind(store)) : null);
+  const syncDb =
+    (opts && opts.syncDb) ||
+    (typeof store.query === 'function' ? createSyncStore(store.query.bind(store), typeof store.withClient === 'function' ? store.withClient.bind(store) : null) : null);
   const syncV2Db = (opts && opts.syncV2Db) || (typeof store.withClient === 'function' ? createSyncV2Store(store) : null);
   const presenceDb = createPresenceStore();
   const authorizeSync = async (token, device) => {
@@ -1870,6 +1872,8 @@ export function createApp(file, fetchImpl, opts) {
           env,
           adminOf,
           deviceCaller,
+          // account deletion salts its pseudonyms with the same secret the tokens use (accountPurge.mjs)
+          tokenSecret: secret,
           noteSeen,
           readOnly,
           readBody,
@@ -1880,7 +1884,8 @@ export function createApp(file, fetchImpl, opts) {
             const cur = await store.read();
             const acc = (cur.accounts || []).find((a) => a && String(a.telegramId) === String(chatId)) || null;
             const lang = normalizeLang(acc && acc.lang);
-            await telegramSend(cur.settings.botToken, chatId, applied.text, net, {
+            // the caller has to know whether Telegram took the letter: a rejected send is not a delivered one
+            return telegramSend(cur.settings.botToken, chatId, applied.text, net, {
               parseMode: applied.parseMode,
               inline: applied.inline,
               keyboard: mainKeyboard(lang),
@@ -3565,7 +3570,13 @@ export function createApp(file, fetchImpl, opts) {
           stamped.push({ ...stampedRow, mutationId: legacyMutationId(stampedRow) });
         }
         if (syncV2Db) {
-          await syncV2Db.mutate(accountId, device, stamped, Date.now(), { ackExpired: true });
+          try {
+            await syncV2Db.mutate(accountId, device, stamped, Date.now(), { ackExpired: true });
+          } catch (error) {
+            // the account was deleted between the token check and the body read
+            if (error && error.code === 'account_gone') return json(res, 401, { error: 'revoked' });
+            throw error;
+          }
         } else {
           await syncDb.push(accountId, stamped);
         }
@@ -3590,6 +3601,8 @@ export function createApp(file, fetchImpl, opts) {
           ack = await syncV2Db.mutate(accountId, device, parsed.records, Date.now());
         } catch (error) {
           if (error && error.code === 'mutation_expired') return json(res, 409, { error: 'mutation_expired' });
+          // the account was deleted while this request waited for its body: the token has no owner now
+          if (error && error.code === 'account_gone') return json(res, 401, { error: 'revoked' });
           throw error;
         }
         if (syncDb.seen) await syncDb.seen(accountId, device, Date.now());

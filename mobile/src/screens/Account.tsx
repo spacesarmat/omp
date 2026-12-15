@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../src/i18n';
 import { billingGet, billingPost } from '../../../src/billing/client';
-import { emitBillingChange } from '../../../src/billing/session';
-import { withDeviceToken } from '../../../src/billing/tokens';
+import { billingSession, emitBillingChange } from '../../../src/billing/session';
+import { deviceHeaders, dropDeviceTokens, withDeviceToken } from '../../../src/billing/tokens';
+import { askConfirm } from '../ui/confirm';
 import { goBack } from '../nav';
 import { phoneSourceContext } from '../searchContext';
 import { Icon } from '../ui/Icon';
@@ -25,7 +26,107 @@ export function Account() {
       <OmpJackettCard />
       <ThanksList />
       <PromoEntry />
+      <DeleteAccountEntry />
     </div>
+  );
+}
+
+/**
+ * RuStore п. 5.4: the account is deletable from inside the app, not only by writing to the bot. With a session
+ * the device token is the proof; an account that never had a subscription has no token, so the proof moves to
+ * the linked Telegram chat as a one-time code. The standard destructive confirm stands between a tap and an
+ * irreversible action either way.
+ */
+function DeleteAccountEntry() {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [awaitCode, setAwaitCode] = useState(false);
+  const fail = () => {
+    setNote(t('settings.deleteAccountBad'));
+    setBusy(false);
+  };
+  const done = () => {
+    // the tokens are dead on the server already; dropDeviceTokens also wipes the native keystore
+    // copy, which a plain saveBillingSession(null) would leave behind for the next launch
+    dropDeviceTokens(phoneSourceContext(), '');
+    goBack();
+  };
+  const sent = (res: { status: number; text: string }) => res.status === 200 && res.text.indexOf('"ok":true') >= 0;
+  const askCode = () => {
+    setBusy(true);
+    // no session means no bearer token, but the server still needs the install id to find the linked account
+    return billingPost(phoneSourceContext(), '/v1/account/code', {}, { headers: deviceHeaders(''), timeoutMs: 15000 }).then((res) => {
+      if (res.status === 200) {
+        setAwaitCode(true);
+        setNote(t('settings.deleteAccountSent'));
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+      setNote(res.status === 404 ? t('settings.deleteAccountNoTg') : t('settings.deleteAccountBad'));
+    }, fail);
+  };
+  const submitCode = () => {
+    const digits = code.replace(/\D/g, '');
+    if (digits.length !== 6) return Promise.resolve();
+    setBusy(true);
+    return billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true', code: digits }, { headers: deviceHeaders(''), timeoutMs: 15000 }).then((res) => {
+      if (sent(res)) {
+        done();
+        return;
+      }
+      setBusy(false);
+      setNote(t('settings.deleteAccountCodeBad'));
+    }, fail);
+  };
+  return (
+    <section class="m-set-group" data-section="delete-account">
+      <div class="m-set-label">{t('settings.deleteAccount')}</div>
+      <div class="m-bill-block">
+        <p class="m-bill-lead m-small m-muted">{t('settings.deleteAccountHint')}</p>
+        <button
+          type="button"
+          class="m-btn m-btn-secondary"
+          disabled={busy}
+          data-delete-account="1"
+          onClick={() => {
+            void askConfirm(t('settings.deleteAccountAsk'), t('settings.deleteAccountYes'), { destructive: true }).then((yes) => {
+              if (!yes) return;
+              if (!billingSession()) return askCode();
+              setBusy(true);
+              return withDeviceToken(phoneSourceContext(), (headers) =>
+                billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true' }, { headers, timeoutMs: 15000 }),
+              ).then((res) => {
+                if (sent(res)) {
+                  done();
+                  return;
+                }
+                fail();
+              }, fail);
+            });
+          }}
+        >
+          {t('settings.deleteAccount')}
+        </button>
+        {awaitCode ? (
+          <div class="m-promo-row" data-delete-code="1">
+            <input
+              class="m-input"
+              inputmode="numeric"
+              maxlength={6}
+              placeholder={t('settings.deleteAccountCodePh')}
+              value={code}
+              onInput={(e) => setCode((e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6))}
+            />
+            <button type="button" class="m-btn m-btn-primary m-promo-apply" disabled={busy || code.length !== 6} onClick={() => void submitCode()}>
+              {t('settings.deleteAccountCodeBtn')}
+            </button>
+          </div>
+        ) : null}
+        {note ? <p class="m-bill-lead m-small m-muted" data-delete-account-note>{note}</p> : null}
+      </div>
+    </section>
   );
 }
 

@@ -44,6 +44,15 @@ export function createSyncV2Store(store) {
     },
     async mutate(accountId, deviceId, records, now, options = {}) {
       const committed = await store.withClient(async (query) => {
+        // The route authorizes before it has read the body, so the account can be deleted while this request is
+        // in flight. Locking the account row serializes us with that deletion (its writer holds the same row
+        // lock through its COMMIT) and an absent row means the data we are about to write has no owner anymore.
+        const owner = await query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [String(accountId || '')]);
+        if (!owner.rows.length) {
+          const gone = new Error('account_gone');
+          gone.code = 'account_gone';
+          throw gone;
+        }
         const locked = await query(
           'INSERT INTO device_sync_counters (account_id, next_revision) VALUES ($1, 1)' +
             ' ON CONFLICT (account_id) DO UPDATE SET next_revision = device_sync_counters.next_revision' +

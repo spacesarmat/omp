@@ -312,12 +312,15 @@ export async function createPgStore({ connectionString, schema, max }) {
     const run = chain.then(() =>
       reg.inTx(pool, async (q) => {
         const cur = await load(q);
-        const out = fn(structuredClone(cur.state));
+        const out = await fn(structuredClone(cur.state));
         const result = out.result !== undefined ? out.result : out;
         const next = JSON.parse(JSON.stringify(normalizeState(out.state !== undefined ? out.state : out)));
         const now = Date.now();
         const meta = await writeDiff(q, cur.meta, next);
         await reg.syncRegistry(q, next, now);
+        // Tables outside the state snapshot (devices, playback, sync) are cleaned in the same transaction: a
+        // failure must not leave an account half deleted.
+        if (typeof out.after === 'function') await out.after(q);
         const bumped = await q.query("UPDATE kv SET value = (value::bigint + 1)::text WHERE key = 'store_version' RETURNING value");
         // The cache moves only after COMMIT succeeds (inTx commits after this returns).
         return { result, next: { version: String(bumped.rows[0].value), state: next, meta } };
