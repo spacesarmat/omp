@@ -39,8 +39,10 @@ async function setup(tag) {
       { id: 'cr-2', groupId: 'g1', device: deviceKey('other-device'), at: NOW, message: 'unrelated' },
       // a device that was unbound later: neither codes nor linkedDevices name it anymore, only the registry
       { id: 'cr-old', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW, comment: 'call alice@example.test' },
-      // the same phone reactivated under another account after the unbind: that report is not ours to delete
+      // the same phone reactivated under another account after the second unbind: that report is not ours
       { id: 'cr-after', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 60000, comment: 'next owner' },
+      // the phone came back to this account once more: the report of that period must go too
+      { id: 'cr-second', groupId: 'g-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 25000, comment: 'second binding of alice' },
     ],
     crashGroups: [
       { id: 'g1', count: 2, devices: [deviceKey(DEV), deviceKey('other-device')], occurrences: [{ id: 'cr-1', device: deviceKey(DEV) }] },
@@ -48,7 +50,11 @@ async function setup(tag) {
         id: 'g-old',
         count: 2,
         devices: [deviceKey(OLD_DEV).slice(0, 16)],
-        occurrences: [{ id: 'cr-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW }, { id: 'cr-after', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 60000 }],
+        occurrences: [
+          { id: 'cr-old', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW },
+          { id: 'cr-second', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 25000 },
+          { id: 'cr-after', device: deviceKey(OLD_DEV).slice(0, 16), at: NOW + 60000 },
+        ],
         comment: 'call alice@example.test',
         title: 'call alice@example.test',
       },
@@ -62,6 +68,11 @@ async function setup(tag) {
   await store.query(
     'INSERT INTO devices (id, subscription_id, account_id, code_id, device_id, created_at, bound_at, last_seen_at, last_ip_net, status, revoked_at) VALUES ($1, $2, $3, $4, $5, 1, 1, 1, $6, $7, $8)',
     ['row-revoked', 'sub-revoked', id, 'code-revoked', OLD_DEV, '', 'revoked', NOW + 10000],
+  );
+  // the same phone was bound to this account a second time and unbound again
+  await store.query(
+    'INSERT INTO devices (id, subscription_id, account_id, code_id, device_id, created_at, bound_at, last_seen_at, last_ip_net, status, revoked_at) VALUES ($1, $2, $3, $4, $5, 1, $6, 1, $7, $8, $9)',
+    ['row-revoked-2', 'sub-revoked-2', id, 'code-revoked-2', OLD_DEV, NOW + 20000, '', 'revoked', NOW + 30000],
   );
   await store.query(
     "INSERT INTO support_messages (id, telegram_id, text, direction, at, via, ord, extra, live) VALUES ('msg-old', $1, 'old thread text', 'in', 1, 'bot', 901, '{}', false)",

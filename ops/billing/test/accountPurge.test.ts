@@ -245,13 +245,40 @@ describe('purgeAccount', () => {
 
   it('splits registry history into owned and lost devices', () => {
     const owners = accountCrashOwners(fixture(), ME, [
-      { device_id: 'dev-revoked', status: 'revoked', revoked_at: 500 },
-      { device_id: 'dev-active', status: 'active', revoked_at: 0 },
+      { device_id: 'dev-revoked', status: 'revoked', bound_at: 200, revoked_at: 500 },
+      { device_id: 'dev-active', status: 'active', bound_at: 10, revoked_at: 0 },
     ]);
     expect(owners.hashes).toContain(deviceKey('dev-active'));
     expect(owners.hashes).toContain(deviceKey('dev-7'));
     expect(owners.hashes).not.toContain(deviceKey('dev-revoked'));
-    expect(owners.past).toEqual([{ hash: deviceKey('dev-revoked').slice(0, 16), until: 500 }]);
+    expect(owners.past).toEqual([{ hash: deviceKey('dev-revoked').slice(0, 16), from: 200, until: 500 }]);
+  });
+
+  it('keeps every ownership period of a rebound phone', () => {
+    const st = fixture();
+    const lost = deviceKey('dev-rebound').slice(0, 16);
+    st.crashReports = [
+      { id: 'r-first', groupId: 'g3', device: lost, at: 300, comment: 'first binding' },
+      { id: 'r-gap', groupId: 'g3', device: lost, at: 700, comment: 'unbound then taken by another account' },
+      { id: 'r-second', groupId: 'g3', device: lost, at: 1300, comment: 'second binding' },
+    ];
+    st.crashGroups = [{ id: 'g3', count: 3, devices: [lost], occurrences: [{ id: 'r-gap', device: lost, at: 700 }] }];
+    const { state } = purgeAccount(st, {
+      accountId: ME,
+      telegramId: TID,
+      secret: SECRET,
+      crashHashes: [],
+      crashPast: [
+        { hash: lost, from: 200, until: 500 },
+        { hash: lost, from: 1200, until: 1500 },
+      ],
+    });
+    expect(state.crashReports.map((r) => r.id)).toEqual(['r-gap']);
+    const g = state.crashGroups[0] as any;
+    expect(g.occurrences).toEqual([{ id: 'r-gap', device: lost, at: 700 }]);
+    expect(g.comment).toBe('unbound then taken by another account');
+    expect(JSON.stringify(state)).not.toContain('first binding');
+    expect(JSON.stringify(state)).not.toContain('second binding');
   });
 
   it('keeps the reports a moved phone sent under its new owner', () => {

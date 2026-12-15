@@ -44,7 +44,8 @@ export function accountCrashOwners(state, accountId, registryRows) {
       ids.add(id);
       continue;
     }
-    past.push({ hash: deviceKey(id).slice(0, 16), until });
+    const from = Number(row && (row.boundAt !== undefined ? row.boundAt : row.bound_at)) || 0;
+    past.push({ hash: deviceKey(id).slice(0, 16), from, until });
   }
   return { hashes: [...ids].map((d) => deviceKey(d).slice(0, 16)), past };
 }
@@ -323,18 +324,25 @@ export function purgeAccount(state, { accountId, telegramId, secret, crashHashes
   // Crash reports are keyed by a 16-char hash of the device id. `crashHashes` are the devices this account
   // still owns; `crashPast` are the devices it lost (an unbound code keeps its registry row) together with the
   // moment the ownership ended. A phone that was reactivated under another account keeps reporting under the
-  // same hash, so its later reports must survive: only the ones from this account's period go.
+  // same hash, so its later reports must survive: only the ones from this account's periods go. One phone can
+  // be bound, unbound, bound and unbound again, so a hash keeps every period it was owned in, not one cutoff.
   const pastByHash = new Map();
   for (const p of crashPast || []) {
     if (!p || !p.hash || hashes.has(String(p.hash))) continue;
     const until = Number(p.until) || 0;
-    if (until > 0) pastByHash.set(String(p.hash), until);
+    if (until <= 0) continue;
+    const from = Number(p.from) || 0;
+    const list = pastByHash.get(String(p.hash));
+    if (list) list.push({ from, until });
+    else pastByHash.set(String(p.hash), [{ from, until }]);
   }
   const ownedBy = (row) => {
     const h = String((row && row.device) || '');
     if (hashes.has(h)) return true;
-    const until = pastByHash.get(h);
-    return until !== undefined && (Number(row.at) || 0) <= until;
+    const periods = pastByHash.get(h);
+    if (!periods) return false;
+    const at = Number(row.at) || 0;
+    return periods.some((p) => at >= p.from && at <= p.until);
   };
   const anyCrash = hashes.size > 0 || pastByHash.size > 0;
   const removedReports = anyCrash ? (state.crashReports || []).filter(ownedBy) : [];

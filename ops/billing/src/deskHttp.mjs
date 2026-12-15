@@ -909,7 +909,7 @@ async function accountDeletePost(ctx) {
   let registryRows = [];
   if (ctx.store.query) {
     try {
-      const rows = await ctx.store.query('SELECT device_id, status, revoked_at FROM devices WHERE account_id = $1', [accountId]);
+      const rows = await ctx.store.query('SELECT device_id, status, bound_at, revoked_at FROM devices WHERE account_id = $1', [accountId]);
       registryRows = rows.rows || [];
     } catch (e) {
       registryRows = [];
