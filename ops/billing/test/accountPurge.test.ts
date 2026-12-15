@@ -38,10 +38,14 @@ function fixture() {
     supportClosed: { [TID]: 12345, '987654321': 67890 },
     referralBinds: [{ friendId: ME, referrerId: OTHER, code: 'R1', boundAt: 1, deviceId: 'dev-1' }],
     referralJournal: [{ id: 'rj-1', referrerId: ME, friendId: OTHER, status: 'granted', days: 7, at: 1 }],
-    payments: [{ id: 'pay-1', accountId: ME, operationId: 'op-1', amount: '199', currency: 'RUB', at: 5, confirmedBy: 'admin' }],
-    purchases: [{ id: 'pur-1', accountId: ME, subscriptionId: 'sub-mine', kind: 'month', price: 199, at: 5, invoiceId: 'INV-777', payUrl: 'https://pay.example/777', webUrl: 'https://lk.example/777' }],
+    payments: [{ id: 'pay-1', accountId: ME, operationId: 'op-1', amount: '199', currency: 'RUB', at: 5, confirmedBy: 'admin', label: 'new:' + ME }],
+    purchases: [{ id: 'pur-1', accountId: ME, subscriptionId: 'sub-mine', kind: 'month', price: 199, at: 5, invoiceId: 'INV-777', payUrl: 'https://pay.example/777', webUrl: 'https://lk.example/777', cryptoLinks: { live: { invoiceId: 'INV-777', payUrl: 'https://pay.example/777', webUrl: 'https://lk.example/777' }, testnet: { invoiceId: 'INV-778', payUrl: 'https://pay.example/778', webUrl: 'https://lk.example/778' } } }],
     attempts: [{ id: 'att-1', accountId: ME, deviceId: 'dev-1', hash: 'h1', ok: true, reason: '', at: 5 }],
-    audit: [{ id: 'aud-1', accountId: ME, action: 'device.unbind', detail: 'device dev-1 of ' + ME, actor: { kind: 'admin', id: '777', label: 'Andy' }, at: 5, live: true }],
+    audit: [
+      { id: 'aud-1', accountId: ME, action: 'device.unbind', detail: 'device dev-1 of ' + ME, actor: { kind: 'admin', id: '777', label: 'Andy' }, at: 5, live: true },
+      // unlinkDeviceTelegram writes the account into actor and detail only (logic.mjs:2444)
+      { id: 'aud-2', action: 'tg_unlink', detail: ME + ' dev-1234', actor: { kind: 'user', id: ME, label: 'Andrey ' + TID }, at: 6, diff: [{ field: 'telegramId', was: TID, now: '', source: ME }] },
+    ],
     donations: [{ id: 'don-1', accountId: ME, telegramId: TID, displayName: 'Andrey', showName: true, nameHidden: false, comment: 'keep it up', commentHidden: false, amountRub: 300, at: 5, payUrl: 'https://pay.example/d1', webUrl: 'https://lk.example/d1' }],
     promos: [{ id: 'promo-1', code: 'P1', days: 30, maxUses: 5, uses: [{ id: 'u-1', accountId: ME, at: 5, subscriptionId: 'sub-mine', code: 'P1' }, { id: 'u-2', accountId: OTHER, at: 6, subscriptionId: 'sub-other', code: 'P1' }] }],
     outbox: [{ id: 'ob-1', accountId: ME, kind: 'payment' }, { id: 'ob-2', accountId: OTHER, kind: 'payment' }],
@@ -91,6 +95,31 @@ describe('purgeAccount', () => {
 
     expect(state.promos[0].uses[0].accountId).toBe(pseudo);
     expect(state.promos[0].uses[1].accountId).toBe(OTHER);
+  });
+
+  it('redacts an audit row that never stored the account id', () => {
+    const { state, pseudo } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    const row = state.audit.find((a) => a.id === 'aud-2') as any;
+    expect(row.accountId).toBe(pseudo);
+    expect(row.actor).toEqual({ kind: 'anon', id: pseudo });
+    expect(row.detail).toBe(pseudo + ' dev-1234');
+    // the diff document quotes both the account and the Telegram id in its values
+    expect(JSON.stringify(row.diff)).not.toContain(ME);
+    expect(JSON.stringify(row.diff)).not.toContain(TID);
+  });
+
+  it('clears nested payment links and keeps the invoice ids', () => {
+    const { state } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    const row = state.purchases[0];
+    expect(row.invoiceId).toBe('INV-777');
+    expect(row.cryptoLinks.live.invoiceId).toBe('INV-777');
+    expect(row.cryptoLinks.testnet.invoiceId).toBe('INV-778');
+    expect(JSON.stringify(row.cryptoLinks)).not.toContain('https://');
+  });
+
+  it('pseudonymizes the account quoted in a payment label', () => {
+    const { state, pseudo } = purgeAccount(fixture(), { accountId: ME, telegramId: TID, secret: SECRET });
+    expect(state.payments[0].label).toBe('new:' + pseudo);
   });
 
   it('leaves no trace of the identifiers in the kept collections', () => {

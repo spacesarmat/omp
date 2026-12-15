@@ -7,7 +7,20 @@ import { fakeSite, page, type FakeSite } from '../../tests/sources/fakeSite';
 
 let site: FakeSite;
 vi.mock('../src/searchContext', () => ({ phoneSourceContext: () => site.ctx }));
-vi.mock('../../src/billing/tokens', () => ({ withDeviceToken: (_ctx: unknown, fn: (h: { [k: string]: string }) => Promise<unknown>) => fn({}) }));
+// the real dropDeviceTokens runs (it is what clears the session), the counter proves the screen asks for the
+// native wipe and not only for the browser-side reset
+const wipe = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('../../src/billing/tokens', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/billing/tokens')>();
+  return {
+    ...real,
+    withDeviceToken: (_ctx: unknown, fn: (h: { [k: string]: string }) => Promise<unknown>) => fn({}),
+    dropDeviceTokens: (ctx: never, notice: never) => {
+      wipe.calls++;
+      return real.dropDeviceTokens(ctx, notice);
+    },
+  };
+});
 
 import { Account } from '../src/screens/Account';
 import { billingSession, saveBillingSession } from '../../src/billing/session';
@@ -25,6 +38,7 @@ let el: HTMLElement;
 
 beforeEach(async () => {
   localStorage.clear();
+  wipe.calls = 0;
   unmountConfirmHost();
   site = fakeSite((call) => {
     if (String(call.url).includes('/v1/account/delete')) return page('{"ok":true}', call.url, 200);
@@ -63,6 +77,7 @@ describe('account deletion from the phone', () => {
     act(() => declineConfirm());
     await flush();
     expect(posts()).toHaveLength(0);
+    expect(wipe.calls).toBe(0);
     expect(billingSession()).not.toBeNull();
   });
 
@@ -77,6 +92,8 @@ describe('account deletion from the phone', () => {
     expect(JSON.stringify(calls[0].form || {})).toContain('"ack":"true"');
     // the server killed the token pair: the phone must not keep a session it can no longer refresh
     expect(billingSession()).toBeNull();
+    // and the Android Keystore copy has to go with it, not only the browser session
+    expect(wipe.calls).toBe(1);
   });
 
   it('keeps the session and says what failed when the server refuses', async () => {
@@ -89,6 +106,7 @@ describe('account deletion from the phone', () => {
     act(() => acceptConfirm());
     await flush();
     expect(posts()).toHaveLength(1);
+    expect(wipe.calls).toBe(0);
     expect(billingSession()).not.toBeNull();
     const note = el.querySelector('[data-delete-account-note]');
     expect(note).not.toBeNull();

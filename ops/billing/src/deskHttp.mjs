@@ -889,7 +889,11 @@ async function accountDeletePost(ctx) {
       accountId: purged.pseudo,
     });
     // store.update hands the after-hook a client object with a .query method, the purge module takes a function
-    return { state: audited, result: purged.counts, after: (q) => purgeAccountSql((sql, params) => q.query(sql, params), accountId) };
+    return {
+      state: audited,
+      result: purged.counts,
+      after: (q) => purgeAccountSql((sql, params) => q.query(sql, params), { accountId, telegramId, pseudo: purged.pseudo }),
+    };
   });
   if (ctx.audit) await ctx.audit('account_delete', 'account ' + deviceKey(accountId).slice(0, 8), 'device');
   publishAdmin({ type: 'users' });

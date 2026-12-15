@@ -8,8 +8,8 @@ const NOW = Date.UTC(2026, 10, 15, 9, 0, 0);
 const DEV = 'd'.repeat(32);
 const TID = '424242';
 
-async function setup() {
-  const store = await testStore('acctdel');
+async function setup(tag) {
+  const store = await testStore(tag || 'acctdel');
   let state = emptyState();
   state.settings.periodDays = 30;
   const opened = ensureTelegramAccount(state, TID, NOW);
@@ -23,6 +23,29 @@ async function setup() {
     supportMessages: [{ id: 'msg-1', telegramId: TID, text: 'my invoice please', direction: 'in', at: NOW, via: 'bot' }],
   };
   await writeState(store, state);
+  // copies the state snapshot never sees: an archived support message, an archived audit row that names the
+  // account only in actor and extra, an archived activation attempt and a device sync change. Plus an archived
+  // row of somebody else, which must survive untouched.
+  const id = opened.account.id;
+  await store.query(
+    "INSERT INTO support_messages (id, telegram_id, text, direction, at, via, ord, extra, live) VALUES ('msg-old', $1, 'old thread text', 'in', 1, 'bot', 901, '{}', false)",
+    [TID],
+  );
+  await store.query(
+    "INSERT INTO audit (id, at, action, detail, account_id, actor, ord, extra, live) VALUES ('aud-old', 1, 'tg_unlink', '', NULL, $1::jsonb, 902, $2::jsonb, false)",
+    [JSON.stringify({ kind: 'user', id, label: 'Andrey ' + TID }), JSON.stringify({ diff: [{ field: 'telegramId', was: TID, now: '', source: id }] })],
+  );
+  await store.query(
+    "INSERT INTO audit (id, at, action, detail, account_id, actor, ord, extra, live) VALUES ('aud-keep', 2, 'tg_unlink', 'other account', 'acc-other', '{\"kind\":\"admin\",\"id\":\"777\",\"label\":\"Andy\"}', 903, '{}', false)",
+  );
+  await store.query(
+    "INSERT INTO activation_attempts (id, at, hash, device_id, ok, reason, account_id, ord, extra, live) VALUES ('att-old', 1, 'h9', 'dev-old', true, '', $1, 904, '{}', false)",
+    [id],
+  );
+  await store.query(
+    "INSERT INTO device_sync_changes (account_id, revision, record_id, kind, rec_key, body, updated_at, device_id, deleted, mutation_id, created_at) VALUES ($1, 1, 'rec-1', 'torrent', 'k', '{\"title\":\"my hidden list\"}', 1, 'dev-1', false, 'm-1', 1)",
+    [id],
+  );
   const app = createApp(store, async () => ({ ok: true, status: 200, text: async () => '', json: async () => ({}) }), { env: {} });
   return { store, app, accountId: opened.account.id, token: act.result.token };
 }
@@ -76,7 +99,7 @@ async function call(app: (req: unknown, res: unknown) => Promise<void>, body: un
 
 describe('POST /v1/account/delete', () => {
   it('refuses an unconfirmed or unauthenticated request', async () => {
-    const t = await setup();
+    const t = await setup('adlauth');
     const noAck = await call(t.app, {}, t.token);
     expect(noAck.status).toBe(400);
     const anon = await call(t.app, { ack: 'true' });
@@ -88,7 +111,7 @@ describe('POST /v1/account/delete', () => {
   });
 
   it('deletes the account and keeps the payment row without the identifier', async () => {
-    const t = await setup();
+    const t = await setup('adldel');
     const res = await call(t.app, { ack: 'true' }, t.token);
     expect(res.status).toBe(200);
     const state = await readState(t.store);
@@ -109,20 +132,38 @@ describe('POST /v1/account/delete', () => {
   });
 
   it('drops the rows that live outside the state snapshot', async () => {
-    const t = await setup();
+    const t = await setup('adlsync');
     const before = await t.store.query('SELECT count(*)::int AS n FROM devices WHERE account_id = $1', [t.accountId]);
     expect(before.rows[0].n).toBeGreaterThan(0);
+    // an archived support message and an archived audit row: writeDiff only marks such rows not live, so the
+    // state pass cannot see them and only SQL can
+    const archived = await t.store.query('SELECT count(*)::int AS n FROM support_messages WHERE telegram_id = $1 AND NOT live', [TID]);
+    expect(archived.rows[0].n).toBe(1);
     await call(t.app, { ack: 'true' }, t.token);
-    for (const table of ['devices', 'playback_progress', 'device_sync', 'device_sync_seen', 'device_sync_counters', 'device_sync_mutations']) {
+    for (const table of ['devices', 'playback_progress', 'device_sync', 'device_sync_seen', 'device_sync_counters', 'device_sync_mutations', 'device_sync_changes']) {
       const r = await t.store.query('SELECT count(*)::int AS n FROM ' + table + ' WHERE account_id = $1', [t.accountId]);
       expect(r.rows[0].n, table).toBe(0);
     }
     const tokens = await t.store.query('SELECT count(*)::int AS n FROM refresh_tokens');
     expect(tokens.rows[0].n).toBe(0);
+    const support = await t.store.query('SELECT count(*)::int AS n FROM support_messages WHERE telegram_id = $1', [TID]);
+    expect(support.rows[0].n).toBe(0);
+    const attempts = await t.store.query("SELECT count(*)::int AS n FROM activation_attempts WHERE account_id = $1 OR device_id = 'dev-old'", [t.accountId]);
+    expect(attempts.rows[0].n).toBe(0);
+    // the archived audit row named the account in actor and extra only, and the person through the Telegram id
+    const audit = await t.store.query(
+      "SELECT count(*)::int AS n FROM audit WHERE account_id = $1 OR actor->>'id' = $1 OR actor->>'label' LIKE $3 OR detail LIKE '%' || $1 || '%' OR detail LIKE '%' || $2 || '%' OR extra::text LIKE '%' || $1 || '%' OR extra::text LIKE '%' || $2 || '%'",
+      [t.accountId, TID, '%Andrey%'],
+    );
+    expect(audit.rows[0].n).toBe(0);
+    // somebody else's archived row is still there: the purge matches this account, not the whole table
+    const kept = await t.store.query('SELECT detail, account_id FROM audit WHERE id = $1', ['aud-keep']);
+    expect(kept.rows[0].account_id).toBe('acc-other');
+    expect(kept.rows[0].detail).toBe('other account');
   });
 
   it('the same token cannot delete twice', async () => {
-    const t = await setup();
+    const t = await setup('adl_twice');
     const first = await call(t.app, { ack: 'true' }, t.token);
     expect(first.status).toBe(200);
     const second = await call(t.app, { ack: 'true' }, t.token);

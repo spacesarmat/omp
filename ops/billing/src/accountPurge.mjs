@@ -19,10 +19,31 @@ export function pseudonym(secret, id) {
 
 const eq = (v, wanted) => wanted && String(v || '') === String(wanted);
 
-/** Replaces an id inside a free-text field; audit details quote the account they act on. */
-function redactText(text, accountId, pseudo) {
-  const s = String(text || '');
-  return accountId && s.includes(accountId) ? s.split(accountId).join(pseudo) : s;
+/** Replaces an id inside a free-text field; audit details and diffs quote the account and the Telegram id. */
+function redactText(text, needles) {
+  let s = String(text || '');
+  for (const [needle, pseudo] of needles) if (needle && s.includes(needle)) s = s.split(needle).join(pseudo);
+  return s;
+}
+
+/** An audit diff line can name the account in a value («accountId: acc-1111»), never in the field name. */
+function redactDiff(line, needles) {
+  if (!line || typeof line !== 'object') return line;
+  const next = { ...line };
+  for (const f of ['was', 'now', 'source']) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles);
+  return next;
+}
+
+/** True when a row names the account anywhere it is allowed to store text. */
+function namesAccount(row, needles) {
+  if (!row || typeof row !== 'object') return false;
+  const id = needles.length ? needles[0][0] : '';
+  if (eq(row.accountId, id) || eq(row.actor && row.actor.id, id) || eq(row.actor && row.actor.id, needles.length > 1 ? needles[1][0] : '')) return true;
+  for (const f of ['detail', 'label']) if (typeof row[f] === 'string' && needles.some(([n]) => n && row[f].includes(n))) return true;
+  return (
+    Array.isArray(row.diff) &&
+    row.diff.some((line) => line && typeof line === 'object' && ['was', 'now', 'source'].some((f) => typeof line[f] === 'string' && needles.some(([n]) => n && line[f].includes(n))))
+  );
 }
 
 /**
@@ -100,22 +121,45 @@ export function purgeAccount(state, { accountId, telegramId, secret }) {
     (state.referralBinds || []).length - referralBinds.length + ((state.referralJournal || []).length - referralJournal.length);
 
   // Kept rows below: same accounting facts, no identifier of a person.
-  const anon = (rows, fields) =>
+  const needles = [[String(accountId || ''), pseudo]];
+  if (tId) needles.push([tId, pseudo]);
+  const anon = (rows, { clear = [], texts = [], match } = {}) =>
     (rows || []).map((row) => {
-      if (!eq(row.accountId, accountId)) return row;
-      const next = { ...row, accountId: pseudo };
-      for (const f of fields) if (next[f] !== undefined) next[f] = f === 'actor' ? { kind: 'anon', id: pseudo } : '';
-      if (typeof next.detail === 'string') next.detail = redactText(next.detail, accountId, pseudo);
+      if (!(match ? match(row) : eq(row.accountId, accountId))) return row;
+      const next = { ...row };
+      // a row that only quotes this Telegram id can belong to somebody else: keep their account id and actor
+      const mine = eq(row.accountId, accountId) || !row.accountId;
+      if (mine) next.accountId = pseudo;
+      for (const f of clear) if (mine && next[f] !== undefined) next[f] = f === 'actor' ? { kind: 'anon', id: pseudo } : '';
+      for (const f of texts) if (typeof next[f] === 'string') next[f] = redactText(next[f], needles);
+      if (Array.isArray(next.diff)) next.diff = next.diff.map((line) => redactDiff(line, needles));
       counts.anonymized++;
       return next;
     });
 
-  const payments = anon(state.payments, []);
+  // A payment label is «new:<account id>» or «buy:<purchase id>», so it quotes the account just like a column.
+  const payments = anon(state.payments, { texts: ['label'] });
   // Invoice and payment links point back at the payer through the provider; the accounting needs the invoice id,
-  // it does not need the URL anyone could open.
-  const purchases = anon(state.purchases, ['payUrl', 'webUrl']);
-  const attempts = anon(state.attempts, ['deviceId']);
-  const audit = anon(state.audit, ['actor']);
+  // it does not need the URL anyone could open. A crypto quote keeps one link per network in cryptoLinks, so the
+  // nested copies have to go with the top-level ones.
+  const purchases = (state.purchases || []).map((row) => {
+    if (!eq(row.accountId, accountId)) return row;
+    const next = { ...row, accountId: pseudo, payUrl: '', webUrl: '' };
+    if (next.cryptoLinks && typeof next.cryptoLinks === 'object') {
+      const bag = {};
+      for (const net of Object.keys(next.cryptoLinks)) {
+        const link = next.cryptoLinks[net];
+        bag[net] = link && typeof link === 'object' ? { ...link, payUrl: '', webUrl: '' } : link;
+      }
+      next.cryptoLinks = bag;
+    }
+    counts.anonymized++;
+    return next;
+  });
+  const attempts = anon(state.attempts, { clear: ['deviceId'] });
+  // unlinkDeviceTelegram logs the account in actor and detail without an accountId column, so matching on the
+  // column alone would leave those rows naming the person.
+  const audit = anon(state.audit, { clear: ['actor'], texts: ['detail', 'label'], match: (row) => namesAccount(row, needles) });
   const donations = (state.donations || []).map((d) => {
     if (!eq(d.accountId, accountId) && !(tId && eq(d.telegramId, tId))) return d;
     counts.anonymized++;

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../../../src/i18n';
 import { billingGet, billingPost } from '../../../src/billing/client';
-import { emitBillingChange, saveBillingSession, saveSeenAccount } from '../../../src/billing/session';
-import { withDeviceToken } from '../../../src/billing/tokens';
+import { emitBillingChange } from '../../../src/billing/session';
+import { dropDeviceTokens, withDeviceToken } from '../../../src/billing/tokens';
 import { askConfirm } from '../ui/confirm';
 import { goBack } from '../nav';
 import { phoneSourceContext } from '../searchContext';
@@ -61,10 +61,9 @@ function DeleteAccountEntry() {
                 billingPost(phoneSourceContext(), '/v1/account/delete', { ack: 'true' }, { headers, timeoutMs: 15000 }),
               ).then((res) => {
                 if (res.status === 200 && res.text.indexOf('"ok":true') >= 0) {
-                  // the tokens are dead on the server already; the local copy must not survive them
-                  saveBillingSession(null);
-                  saveSeenAccount(null);
-                  emitBillingChange();
+                  // the tokens are dead on the server already; dropDeviceTokens also wipes the native keystore
+                  // copy, which a plain saveBillingSession(null) would leave behind for the next launch
+                  dropDeviceTokens(phoneSourceContext(), '');
                   goBack();
                   return;
                 }
