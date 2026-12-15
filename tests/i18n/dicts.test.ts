@@ -103,6 +103,19 @@ describe('dictionaries', () => {
     expect(problems).toEqual([]);
   });
 
+  it('helpRank never talks about hiring or hands', () => {
+    // the pair was machine-translated from the English word «picks»/«releases» and came out as recruitment in
+    // eight packs and as body parts in the hint; the meaning must stay about release selection
+    const WRONG = /işə qəbul|қабылдау|кабыл алуу|qabul qilish|հավաքագրում|რეკრუტირ|ҷалб|ише алм|əlləri|ձեռք|ხელ[იე]|қолдар|колдор|дастҳо|qo'llar/i;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const rank = (dict as Node).settings ? ((dict as Node).settings as Node).helpRank : undefined;
+      const hint = (dict as Node).settings ? ((dict as Node).settings as Node).helpRankHint : undefined;
+      expect(typeof rank, lang + ' helpRank').toBe('string');
+      expect(typeof hint, lang + ' helpRankHint').toBe('string');
+      expect(String(rank), lang + ' helpRank').not.toMatch(WRONG);
+      expect(String(hint), lang + ' helpRankHint').not.toMatch(WRONG);
+    }
+  });
   it('the checker catches mismatches', () => {
     const problems: Problem[] = [];
     compare(
