@@ -276,4 +276,41 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(2);
   });
+  it('does not step back to an older mark once the newer episode is finished', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S01E03.mkv', length: 1 },
+        { id: 2, path: 'Show/S01E04.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+    markWatched(H, 2);
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+  });
+  it('still takes a mark of an episode after the finished one', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S01E03.mkv', length: 1 },
+        { id: 2, path: 'Show/S01E04.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(2);
+  });
 });
