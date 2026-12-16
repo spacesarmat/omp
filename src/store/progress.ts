@@ -277,7 +277,7 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
   // order the server happened to return. Local rows still come first: a server mark carries neither a timestamp
   // nor a duration, and continueCards drops a row with `updated = 0` (src/lib/phoneContinue.ts:103), so replacing
   // a local row with a server one would delete the card instead of moving it forward.
-  const rankOf = (t: Torrent, idx: number): number => {
+  const rankOf = (t: Torrent, idx: number, last = false): number => {
     const files = torrentFiles(t);
     let path = '';
     for (let i = 0; i < files.length; i++) {
@@ -293,24 +293,26 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     // without a season; the folder season comes from parseEpisode. Without this a pack of two seasons would rank
     // S01E05 above S02E01.
     const season = e.season === null ? parseEpisode(path).season : e.season;
-    return (season === null ? 0 : season) * 1000 + e.episodes[0];
+    return (season === null ? 0 : season) * 1000 + (last ? e.episodes[e.episodes.length - 1] : e.episodes[0]);
   };
   const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
     a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
-  // The newest episode this device finished. A mark of an earlier file is not a way back into the show: after
-  // «mark watched» on a card built from a mark, the next-older mark of the same torrent would otherwise take
-  // its place and the row would step backward. Compared like `better`, because a name with no episode number
-  // ranks -1 on both sides, and there the file order is all that tells the later file from the earlier one.
-  const done: { [h: string]: { rank: number; fileIndex: number } } = {};
+  // The furthest episode this device finished. A mark of an earlier file is not a way back into the show: after
+  // «mark watched» on a card built from a mark, the next-older mark of the same torrent would otherwise take its
+  // place and the row would step backward. The last episode of the name counts, not only the first: a combined
+  // «S01E01-E02» finishes E02 too, and a mark of that combined file is still ahead of a finished plain E01.
+  // Where no name carries a number, the file order is all that tells the later file from the earlier one.
+  const done: { [h: string]: { rank: number; reach: number; fileIndex: number } } = {};
   Object.keys(local).forEach((k) => {
     const sep = k.lastIndexOf(':');
     const hash = k.slice(0, sep);
     const t = byHash[hash];
     const p = local[k];
     if (!t || !p || !(p.duration > 0) || p.time < 1 || p.open || ratio(p) < WATCHED_RATIO) return;
-    const cand = { rank: rankOf(t, +k.slice(sep + 1)), fileIndex: +k.slice(sep + 1) };
+    const idx = +k.slice(sep + 1);
+    const cand = { rank: rankOf(t, idx), reach: rankOf(t, idx, true), fileIndex: idx };
     const cur = done[hash];
-    if (cur && !better(cand, cur)) return;
+    if (cur && !(cand.reach > cur.reach || (cand.reach === cur.reach && cand.fileIndex > cur.fileIndex))) return;
     done[hash] = cand;
   });
   const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
@@ -320,15 +322,15 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     if (typeof e.timecode !== 'number' || e.timecode < MIN_RESUME) return;
     if (local[key(e.hash, e.file_index)]) return;
     const cur = best[e.hash];
-    const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
+    const cand = { rank: rankOf(t, e.file_index), reach: rankOf(t, e.file_index, true), fileIndex: e.file_index };
     const d = done[e.hash];
     if (d) {
-      // Both names carry an episode: an equal episode is already finished, whatever the file number says.
-      // Neither does: the file order is the only thing that tells the later file from the earlier one.
+      // Both names carry an episode: everything up to the last one it holds is finished, whatever the file
+      // number says. Neither does: the file order is all that tells the later file from the earlier one.
       // One of them known: nothing to compare, and the mark names a different, identifiable episode.
       const bothKnown = cand.rank >= 0 && d.rank >= 0;
       const bothUnknown = cand.rank < 0 && d.rank < 0;
-      if (bothKnown ? cand.rank <= d.rank : bothUnknown ? cand.fileIndex <= d.fileIndex : false) return;
+      if (bothKnown ? cand.reach <= d.reach : bothUnknown ? cand.fileIndex <= d.fileIndex : false) return;
     }
     if (cur && !better(cand, cur)) return;
     best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };

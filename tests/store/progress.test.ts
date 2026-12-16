@@ -350,4 +350,21 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(10);
   });
+  it('keeps a combined file that holds an unfinished episode', () => {
+    // rankOf orders by the first episode, so E01-E02 would look finished after E01: its last episode is not
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E01-E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(9);
+  });
 });
