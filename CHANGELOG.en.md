@@ -4,7 +4,7 @@
 
 The English translation covers the latest versions only; the full history (in Russian) is in [CHANGELOG.md](CHANGELOG.md).
 
-## Unreleased
+## 0.30.7
 
 - [phone] "Continue watching" on the phone now also shows the shows watched only on the TV: a TorrServer mark gets a card with its episode and position, although it stores neither a duration nor a time. Such a row used to vanish from the row silently, so the way back into an episode existed only on the device that played it
 
