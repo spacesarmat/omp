@@ -304,7 +304,10 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
   // place and the row would step backward. The last episode of the name counts, not only the first: a combined
   // «S01E01-E02» finishes E02 too, and a mark of that combined file is still ahead of a finished plain E01.
   // Where no name carries a number, the file order is all that tells the later file from the earlier one.
-  const done: { [h: string]: { rank: number; reach: number; fileIndex: number } } = {};
+  // The furthest episode this device finished, kept in two buckets: the highest reach of the names that carry an
+  // episode number, and the highest file number of the names that do not. One finished file cannot stand for the
+  // other kind - a named E09 says nothing about which unnamed part file was last.
+  const done: { [h: string]: { known: number; unknownIdx: number } } = {};
   Object.keys(local).forEach((k) => {
     const sep = k.lastIndexOf(':');
     const hash = k.slice(0, sep);
@@ -312,10 +315,12 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     const p = local[k];
     if (!t || !p || !(p.duration > 0) || p.time < 1 || p.open || ratio(p) < WATCHED_RATIO) return;
     const idx = +k.slice(sep + 1);
-    const cand = { rank: rankOf(t, idx), reach: rankOf(t, idx, true), fileIndex: idx };
-    const cur = done[hash];
-    if (cur && !(cand.reach > cur.reach || (cand.reach === cur.reach && cand.fileIndex > cur.fileIndex))) return;
-    done[hash] = cand;
+    const rank = rankOf(t, idx);
+    const d = done[hash] || (done[hash] = { known: -1, unknownIdx: -1 });
+    if (rank >= 0) {
+      const reach = rankOf(t, idx, true);
+      if (reach > d.known) d.known = reach;
+    } else if (idx > d.unknownIdx) d.unknownIdx = idx;
   });
   const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
   serverViewed.value.forEach((e) => {
@@ -327,12 +332,10 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     const cand = { rank: rankOf(t, e.file_index), reach: rankOf(t, e.file_index, true), fileIndex: e.file_index };
     const d = done[e.hash];
     if (d) {
-      // Both names carry an episode: everything up to the last one it holds is finished, whatever the file
-      // number says. Neither does: the file order is all that tells the later file from the earlier one.
-      // One of them known: nothing to compare, and the mark names a different, identifiable episode.
-      const bothKnown = cand.rank >= 0 && d.rank >= 0;
-      const bothUnknown = cand.rank < 0 && d.rank < 0;
-      if (bothKnown ? cand.reach <= d.reach : bothUnknown ? cand.fileIndex <= d.fileIndex : false) return;
+      // The mark is compared with the bucket of its own kind: an episode number against the furthest finished
+      // number, a name without one against the highest finished file number. Nothing finished of that kind
+      // cannot hide the card.
+      if (cand.rank >= 0 ? d.known >= 0 && cand.reach <= d.known : d.unknownIdx >= 0 && cand.fileIndex <= d.unknownIdx) return;
     }
     if (cur && !better(cand, cur)) return;
     best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };

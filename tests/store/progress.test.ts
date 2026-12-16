@@ -382,4 +382,26 @@ describe('progress store', () => {
     serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
     expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
   });
+  it('keeps both kinds of finished file in mind at once', () => {
+    // a named E09 must not forget that the unnamed part four was also finished: part one stays suppressed,
+    // and a later unnamed part would still get its card
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/Season 01/part one.mkv', length: 1 },
+        { id: 4, path: 'Show/Season 01/part four.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E09.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 4);
+    markWatched(H, 9);
+    serverViewed.value = [{ hash: H, file_index: 1, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+    serverViewed.value = [{ hash: H, file_index: 7, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(7);
+  });
 });
