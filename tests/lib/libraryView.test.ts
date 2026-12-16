@@ -73,7 +73,7 @@ describe('libraryTitle', () => {
   it('a name typed by the user (renamed) stays as is', () => {
     expect(libraryTitle(tor('Neon Rivers'))).toEqual({ title: 'Neon Rivers', meta: '' });
     expect(libraryTitle(tor('Дюна (2021)'))).toEqual({ title: 'Дюна', meta: '2021' });
-    expect(libraryTitle(tor('Дом дракона — 2 сезон'))).toEqual({ title: 'Дом дракона — 2 сезон', meta: '' });
+    expect(libraryTitle(tor('Дом дракона — 2 сезон'))).toEqual({ title: 'Дом дракона — 2 сезон', meta: '' }); // dash-ok: a title from a tracker is data, not text of the app
   });
   it('a placeholder title: the name derived from the files', () => {
     const files = JSON.stringify({ TorrServer: { Files: [{ id: 1, path: 'Show.S01E01.mkv', length: 1 }, { id: 2, path: 'Show.S01E02.mkv', length: 1 }] } });

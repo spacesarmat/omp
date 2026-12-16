@@ -65,7 +65,7 @@ export function cleartextHosts(urls: string[]): string[] {
   return out;
 }
 
-/** True for plain HTTP to a host that is not already LAN or local — the fetch must wait for the native allow-list. */
+/** True for plain HTTP to a host that is not already LAN or local - the fetch must wait for the native allow-list. */
 export function needsAllowlist(url: string): boolean {
   const s = (url || '').trim();
   if (!/^http:\/\//i.test(s)) return false;

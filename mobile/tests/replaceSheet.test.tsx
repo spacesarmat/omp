@@ -126,11 +126,11 @@ describe('ReplaceSheet', () => {
   });
 
   it('a failed replace shows the error and keeps the card', async () => {
-    replaceMock.mockResolvedValue({ ok: false, error: 'Новая раздача не загрузилась — старая оставлена.' });
+    replaceMock.mockResolvedValue({ ok: false, error: 'Новая раздача не загрузилась - старая оставлена.' });
     await mount();
     click(byText('Заменить'));
     await flush();
-    expect(el.querySelector('[role=alert]')!.textContent).toBe('Новая раздача не загрузилась — старая оставлена.');
+    expect(el.querySelector('[role=alert]')!.textContent).toBe('Новая раздача не загрузилась - старая оставлена.');
     expect(findingsOf('episodes')).toHaveLength(1);
     expect(close).not.toHaveBeenCalled();
     expect(byText('Заменить')!.disabled).toBe(false);

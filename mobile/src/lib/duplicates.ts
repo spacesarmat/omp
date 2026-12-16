@@ -1,4 +1,4 @@
-// Several releases of one thing in «Мои» — INFORMATION ONLY: the series screen lists a season's releases with their
+// Several releases of one thing in «Мои» - INFORMATION ONLY: the series screen lists a season's releases with their
 // quality, episode (or file) count and size, and an add of a release that is already there says so in a toast.
 // Nothing is ever deleted from here: the user deletes by hand from the release's menu, with its usual confirm.
 import type { Torrent } from '../../../src/api/types';

@@ -17,7 +17,7 @@ export interface EpisodeRange {
   total?: number;
 }
 
-const D = '[-–—]';
+const D = '[-–—]'; // dash-ok: a class of the separators trackers put between episode numbers
 const OF = '(?:\\s*(?:из|of)\\s*(\\d{1,4}))?';
 const EPISODE_WORD = '(?:сери[ияй]|эпизод\\S*|episodes?)';
 

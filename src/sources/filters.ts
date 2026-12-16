@@ -69,7 +69,7 @@ function sourceOf(s: string): Source | '' {
   return '';
 }
 
-// «Complete series», «all seasons», «все сезоны», «полный сериал» — the pack holds the selected season.
+// «Complete series», «all seasons», «все сезоны», «полный сериал» - the pack holds the selected season.
 const COMPLETE = /(?:^|[^a-zа-яё])(?:complete[\s._-]+series|all[\s._-]+seasons|все\s+сезоны|полный\s+сериал)(?:[^a-zа-яё]|$)/i;
 
 /** Every season a title names: one number, or each season of a pack («S01-S03», «Сезоны 1-3»). */

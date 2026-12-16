@@ -1,5 +1,5 @@
-// Install assistant: the phone installs OMP itself (mockups AssistSteps — passphrase + «Установить OMP и Homebrew
-// Channel», AssistInstall — progress, «Отмена», the «Разрешить отладку?» hint). Form → progress → result or error.
+// Install assistant: the phone installs OMP itself (mockups AssistSteps - passphrase + «Установить OMP и Homebrew
+// Channel», AssistInstall - progress, «Отмена», the «Разрешить отладку?» hint). Form → progress → result or error.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { navigate } from '../nav';

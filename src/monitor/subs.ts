@@ -136,7 +136,7 @@ function nextPositiveCreated(list: Subscription[], from: number): number {
 /**
  * Subscriptions saved before these stamps existed. Creation: the stored list is the order they were added, so a
  * missing createdAt becomes the smallest free positive integer that keeps earlier rows older (and stays below the
- * next real stamp when there is room). Last find: the newest stored finding, never lowered — a find that later
+ * next real stamp when there is room). Last find: the newest stored finding, never lowered - a find that later
  * falls out of the capped list must not look "never found".
  */
 export function backfillSubscriptionDates(list: Subscription[], found: Finding[]): { list: Subscription[]; changed: boolean } {
@@ -381,7 +381,7 @@ export function forgetSeen(subId: string): void {
   saveJson(SEEN_KEY, seen);
 }
 
-/** A best rank is stored (-1 included: nothing was listed at the first check) — the flag has been through a check. */
+/** A best rank is stored (-1 included: nothing was listed at the first check) - the flag has been through a check. */
 export function hasBestRank(subId: string): boolean {
   const r = loadSeen()[subId];
   return !!r && r.b !== undefined;

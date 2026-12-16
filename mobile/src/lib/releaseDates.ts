@@ -1,5 +1,5 @@
 // Release dates on the phone: the small label of a «Обзор» tile («в цифре 12 нояб.», «в кино с 3 окт.», «новая серия
-// 8 окт.», «2 сезон — 15 нояб.»), the release line of a film card («Кино: 3 окт. · Цифра: 12 нояб.»), the next
+// 8 окт.», «2 сезон - 15 нояб.»), the release line of a film card («Кино: 3 окт. · Цифра: 12 нояб.»), the next
 // episodes of a series card and the day headers of the calendar («Сегодня», «Завтра», «Ср 8 окт.»).
 // Dates are TMDB's 'YYYY-MM-DD', compared as strings with the local today.
 import { t } from '../../../src/i18n';

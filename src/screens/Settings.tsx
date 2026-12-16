@@ -48,7 +48,7 @@ function languageOptions(): { value: LanguageSetting; label: string }[] {
   ];
 }
 
-/** Android TV: «Плеер» — the engine of the native player (per torrent: the player menu). */
+/** Android TV: «Плеер» - the engine of the native player (per torrent: the player menu). */
 function PlayerEngineSection() {
   const cur = settings.value.playerEngine;
   const [vlcOk, setVlcOk] = useState(true);
@@ -95,7 +95,7 @@ function PlayerEngineSection() {
   );
 }
 
-/** Android TV: «Плеер для видео» — the built-in player or 2160 Player (offered only when installed; else a QR to get it). */
+/** Android TV: «Плеер для видео» - the built-in player or 2160 Player (offered only when installed; else a QR to get it). */
 function VideoPlayerSection() {
   const cur = settings.value.videoPlayer;
   const [pkg, setPkg] = useState<string | null | undefined>(undefined);

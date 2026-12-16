@@ -31,7 +31,7 @@ interface ApkJob {
 /** Survives leaving the screen: the native download keeps running. */
 export const apkJob = signal<ApkJob | null>(null);
 
-/** Android TV: one method — download the APK from update-android.json and open the system installer. */
+/** Android TV: one method - download the APK from update-android.json and open the system installer. */
 function ApkInstall({ info }: { info: UpdateInfo }) {
   // a job for another version is stale unless it is still running
   const job = apkJob.value && (apkJob.value.running || apkJob.value.version === info.version) ? apkJob.value : null;

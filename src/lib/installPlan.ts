@@ -258,9 +258,9 @@ export interface PlanStep {
 }
 
 /**
- * pair — connect over SSAP (LG); update-on-tv — open the OMP update screen on the TV; open-hbc — open Homebrew
- * Channel on the TV with the OMP repository; install — install from the phone (Task 7 installers); recheck — collect
- * the facts again; faq — open a FAQ question; link — open an external page.
+ * pair - connect over SSAP (LG); update-on-tv - open the OMP update screen on the TV; open-hbc - open Homebrew
+ * Channel on the TV with the OMP repository; install - install from the phone (Task 7 installers); recheck - collect
+ * the facts again; faq - open a FAQ question; link - open an external page.
  */
 export type ActionId = 'pair' | 'update-on-tv' | 'open-hbc' | 'install' | 'recheck' | 'faq' | 'link';
 
@@ -287,7 +287,7 @@ export type InstallTarget =
 export interface InstallPlan {
   kind: PlanKind;
   title: string;
-  /** «OLED55C1 · webOS 6.0 · без root — ставим через режим разработчика». */
+  /** «OLED55C1 · webOS 6.0 · без root - ставим через режим разработчика». */
   subtitle: string;
   steps: PlanStep[];
   actions: PlanAction[];

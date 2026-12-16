@@ -2247,7 +2247,7 @@ export function unbindCode(state, codeId) {
       return linked.length === (a.linkedDevices || []).length ? a : { ...a, linkedDevices: linked };
     });
   }
-  // Plaintext was cleared on activate — mint a fresh code for the same slot.
+  // Plaintext was cleared on activate - mint a fresh code for the same slot.
   const plain = randomCode();
   return {
     ...state,

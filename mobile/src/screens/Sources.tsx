@@ -384,7 +384,7 @@ function StatusLink({ text, onPress, disabled, action }: { text: string; onPress
 }
 
 /**
- * One row of «Источники поиска»: the name and its status line on the left; on the right only two fixed columns — the
+ * One row of «Источники поиска»: the name and its status line on the left; on the right only two fixed columns - the
  * optional › to the site's screen and the switch. «Войти» / «Выйти» / «Ввести код» are links at the end of the status line.
  */
 function SourceRow({

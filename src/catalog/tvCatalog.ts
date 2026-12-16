@@ -62,7 +62,7 @@ export function setTvCatalogForTests(c: CatalogClient | null): void {
 
 /**
  * The catalog client: the active server's TMDB key, else the phone's running TorrServer (when this bundle
- * registered one), else OMP's built-in key. `fresh` reads again — «Обзор» does that on open and on «Повторить».
+ * registered one), else OMP's built-in key. `fresh` reads again - «Обзор» does that on open and on «Повторить».
  * A read that found no key is not kept.
  */
 export function tvCatalog(fresh?: boolean): Promise<CatalogClient> {

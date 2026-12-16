@@ -178,7 +178,7 @@ export function backupProblem(status) {
 
 /**
  * One Telegram notice per episode: when a problem starts, and once when it is over.
- * Returns { alerted, text } — text is '' when nothing should be sent.
+ * Returns { alerted, text } - text is '' when nothing should be sent.
  */
 export function backupNotice(alerted, status) {
   const problem = backupProblem(status);

@@ -1697,7 +1697,7 @@ html.m-kb-open .m-sheet-host:has(textarea) { bottom: var(--kb-inset, 0px); }
 .m-rc-raw { line-height: 1.4; overflow-wrap: anywhere; user-select: text; }
 .m-rc-sheet-label { margin-top: 4px; }
 .m-src-item { display: flex; flex-direction: column; flex-shrink: 0; }
-/* every row: the same height and padding; the right side is only two fixed columns — › (or its empty slot) and the switch */
+/* every row: the same height and padding; the right side is only two fixed columns - › (or its empty slot) and the switch */
 .m-src-row { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 0; box-sizing: border-box; flex-shrink: 0; }
 .m-bill-status { display: flex; align-items: center; min-height: 48px; }
 .m-bill-dot { display: inline-block; width: 10px; height: 10px; border-radius: 10px; background: #3DDC84; margin-right: 8px; flex: none; vertical-align: middle; }
@@ -2021,7 +2021,7 @@ body::before {
 html.m-kb-open { --m-nav-reserve: 0px; }
 html.m-kb-open .m-nav, html.m-kb-open .m-mini, html.m-kb-open .m-mini-pad { display: none; }
 html.m-kb-open .m-toast-host { bottom: calc(16px + env(safe-area-inset-bottom)); }
-/* TV typing: overlay on top of the remote — controls stay full size underneath */
+/* TV typing: overlay on top of the remote - controls stay full size underneath */
 .m-remote-type-host { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 .m-remote-type-scrim {
   pointer-events: auto; position: absolute; inset: 0; width: 100%; height: 100%;

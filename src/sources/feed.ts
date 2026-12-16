@@ -20,7 +20,7 @@ export function feedSources(from?: Source[]): Source[] {
 
 /**
  * Fresh releases of `category` from the feed sources. The handle is the one of searchAll; its results() are merged
- * duplicates in answer order — sort them by date for the screen (sortResults(list, 'date')).
+ * duplicates in answer order - sort them by date for the screen (sortResults(list, 'date')).
  */
 export function feedAll(ctx: SourceContext, category: FeedCategory, opts?: FeedAllOptions): SearchHandle {
   const o = opts || {};

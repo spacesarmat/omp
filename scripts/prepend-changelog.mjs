@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prepend a version section to CHANGELOG.md / CHANGELOG.en.md as UTF-8 (LF, no BOM).
-// Bullets must come from UTF-8 files — never from a PowerShell here-string with Cyrillic.
+// Bullets must come from UTF-8 files - never from a PowerShell here-string with Cyrillic.
 //
 //   node scripts/prepend-changelog.mjs 0.20.0-beta.13 --ru path/to/ru.txt --en path/to/en.txt
 //

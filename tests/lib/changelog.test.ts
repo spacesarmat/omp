@@ -63,7 +63,7 @@ describe('parseChangelog', () => {
     expect(l[0].items).toEqual(['Новое']);
   });
   it('accepts dated headings, flattens ### subheadings, strips bold, keeps indented bullets', () => {
-    const l = parseChangelog('## 0.3.0 (2026-10-03)\n\n### Новое\n- **Жирное** раз\n  - вложенное\n### Исправлено\n- Два\n\n## 0.2.0 — осень\n- Старое\n');
+    const l = parseChangelog('## 0.3.0 (2026-10-03)\n\n### Новое\n- **Жирное** раз\n  - вложенное\n### Исправлено\n- Два\n\n## 0.2.0 - осень\n- Старое\n');
     expect(l.map((e) => e.version)).toEqual(['0.3.0', '0.2.0']);
     expect(l[0].items).toEqual(['Жирное раз', 'вложенное', 'Два']);
   });

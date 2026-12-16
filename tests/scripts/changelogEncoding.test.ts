@@ -28,7 +28,7 @@ describe('changelog encoding', () => {
   });
 
   it('rejects cp1251 bytes that broke beta.8', () => {
-    // "то" in Windows-1251 is f2 ee — invalid as UTF-8
+    // "то" in Windows-1251 is f2 ee - invalid as UTF-8
     const cp1251 = new Uint8Array([0x23, 0x20, 0xf2, 0xee, 0x0a]);
     expect(() => decodeUtf8Strict(cp1251, 'cp1251')).toThrow(/not valid UTF-8/);
   });

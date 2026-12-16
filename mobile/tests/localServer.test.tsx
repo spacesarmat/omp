@@ -257,7 +257,7 @@ describe('local server store', () => {
   });
 
   it('a start that cannot run on this device is logged as an error', async () => {
-    const msg = 'Свой сервер не запустился на этом устройстве — используйте TorrServer на компьютере или NAS';
+    const msg = 'Свой сервер не запустился на этом устройстве - используйте TorrServer на компьютере или NAS';
     const f = fakeNative({ startError: msg });
     setLocalServerDeps({ native: f.native as any, echo: async () => 'x' });
     await expect(setupLocal(() => {})).rejects.toThrow('используйте TorrServer на компьютере или NAS');
@@ -269,7 +269,7 @@ describe('local server store', () => {
   it('the English native text of a start that cannot run is logged as an error in English', async () => {
     applyLanguageSetting('en');
     try {
-      const msg = 'The built-in server could not start on this device — use TorrServer on a computer or NAS';
+      const msg = 'The built-in server could not start on this device - use TorrServer on a computer or NAS';
       const f = fakeNative({ startError: msg });
       setLocalServerDeps({ native: f.native as any, echo: async () => 'x' });
       await expect(setupLocal(() => {})).rejects.toThrow('use TorrServer on a computer or NAS');

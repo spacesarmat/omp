@@ -1,6 +1,6 @@
 // Audio files of an audiobook, in listening order. The extensions are the ones a book is shipped as.
 // Order walks the path segment by segment: a disc, «Часть» or «Глава» number wins, otherwise a leading
-// number (01, 2, 10), otherwise a natural compare — so nested folders and discs stay in order.
+// number (01, 2, 10), otherwise a natural compare - so nested folders and discs stay in order.
 // A single m4b can be split into chapters from ffprobe (FfprobeResult). Pure; shared by the phone.
 // Chromium 53 rules: no lookbehind, no u flag, no \b next to Cyrillic.
 import type { FfprobeResult } from '../api/types';
@@ -178,7 +178,7 @@ export interface AudiobookChapter {
 
 /**
  * The one m4b of a book (covers and other non-audio files do not count).
- * Null when there are several audio files, or the only one is not m4b — the card lists files instead.
+ * Null when there are several audio files, or the only one is not m4b - the card lists files instead.
  */
 export function singleM4bFile(files: TorrentFile[]): TorrentFile | null {
   const audio = files.filter((f) => isAudiobookAudio(f.path));

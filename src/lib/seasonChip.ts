@@ -1,4 +1,4 @@
-// The sub-line of a season chip: what is there to watch first, then how much of it is watched — «10 серий · смотрели 1»,
+// The sub-line of a season chip: what is there to watch first, then how much of it is watched - «10 серий · смотрели 1»,
 // «6 из 10 серий · смотрели 1» (TMDB lists more than the release has), «10 серий», «10 серий · ✓ просмотрено» (the TV draws the check as its icon: the font lacks ✓).
 // «1 из 10» alone read as «one episode out», so the counts come with their noun.
 import { t, tp } from '../i18n';

@@ -34,17 +34,17 @@ export interface AppSettings {
    */
   diagnosticsTouched: boolean;
   historyFilter: HistoryFilter;
-  /** Android TV: «Плеер» — Авто / Встроенный / VLC. */
+  /** Android TV: «Плеер» - Авто / Встроенный / VLC. */
   playerEngine: PlayerEngineSetting;
-  /** Android TV: «Плеер для видео» — built-in or 2160 Player (when installed). */
+  /** Android TV: «Плеер для видео» - built-in or 2160 Player (when installed). */
   videoPlayer: 'builtin' | 'p2160';
   /**
-   * Phone: «Плеер для видео» — 2160 Player's screen inside OMP («Встроенный»), the 2160 Player app, or the Android
+   * Phone: «Плеер для видео» - 2160 Player's screen inside OMP («Встроенный»), the 2160 Player app, or the Android
    * chooser. Its own key: the TV's `videoPlayer` 'builtin' is OMP's player there, but meant the chooser on the phone.
    */
   phonePlayer: PhonePlayer;
   /**
-   * Phone, «Встроенный» player: «Звук в фоне» — 2160's media service (notification, lock screen, headset buttons)
+   * Phone, «Встроенный» player: «Звук в фоне» - 2160's media service (notification, lock screen, headset buttons)
    * and sound with the screen off / after the PiP window is closed. Off: PiP only. Never on the TV.
    * On unless the person has moved the switch (`backgroundAudioTouched`).
    */
@@ -52,14 +52,14 @@ export interface AppSettings {
   /** True after the person moves «Звук в фоне». Until then a stored off (the old default) becomes on. */
   backgroundAudioTouched: boolean;
   /**
-   * Android TV, built-in player: «Всегда FFmpeg» — software decoding (2160's DecoderPreference.FFMPEG).
+   * Android TV, built-in player: «Всегда FFmpeg» - software decoding (2160's DecoderPreference.FFMPEG).
    * Off: hardware first, FFmpeg only when the box cannot decode. Helps set-top boxes with a green screen.
    */
   alwaysFfmpeg: boolean;
   /** UI language: 'system' follows the device (ru/uk/be/kk → Russian, else English). */
   language: LanguageSetting;
   /**
-   * Android TV: «Открывать при включении» — start OMP after the box powers on.
+   * Android TV: «Открывать при включении» - start OMP after the box powers on.
    * Default on. The phone UI never shows it, and the boot receiver does not launch on a phone.
    * The native copy lives in SharedPreferences `omp-boot` (the receiver cannot read this blob).
    */

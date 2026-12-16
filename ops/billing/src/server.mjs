@@ -4219,7 +4219,7 @@ export async function pollBot(file, fetchImpl, opts) {
   const legacyAlerts = opts && opts.legacyAlerts !== undefined ? !!opts.legacyAlerts : legacyAlertsOn(process.env);
   /** chatId → { kind } waiting for the next free-text reply */
   const awaiting = new Map();
-  /** chatId → 'user' | 'admin' — keyboard pad for admins (users always stay on user pad) */
+  /** chatId → 'user' | 'admin' - keyboard pad for admins (users always stay on user pad) */
   const pads = new Map();
   const net = fetchImpl || fetch;
   const sleep = (opts && opts.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -4549,7 +4549,7 @@ export async function pollBot(file, fetchImpl, opts) {
               }));
             }
           } catch (e) {
-            /* Telegram unreachable or timed out — keep polling */
+            /* Telegram unreachable or timed out - keep polling */
           }
         }
       }
@@ -4684,7 +4684,7 @@ export async function handleCallback(file, token, cq, net, timeoutMs, opts) {
     try {
       await sendBotRow(token, rows[m], net, timeoutMs, store);
     } catch (e) {
-      /* Telegram unreachable or timed out — keep polling */
+      /* Telegram unreachable or timed out - keep polling */
     }
   }
   if (rateWait === 'background') {

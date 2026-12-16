@@ -75,7 +75,7 @@ export function confirmCertChange(host: string, fingerprint: string): Promise<bo
   });
 }
 
-/** Closes the sheet. `true` — trust the new certificate and retry. */
+/** Closes the sheet. `true` - trust the new certificate and retry. */
 export function answerCertChange(trust: boolean): void {
   const ask = current;
   current = null;

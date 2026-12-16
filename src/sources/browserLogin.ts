@@ -1,4 +1,4 @@
-// «Войти через браузер» (Task 9b): the person signs in to a site in a visible page themselves (any captcha too) — a
+// «Войти через браузер» (Task 9b): the person signs in to a site in a visible page themselves (any captcha too) - a
 // native sheet on the phone, a dialog under the remote on Android TV with «Войти на телефоне». The native side reads
 // the site's cookies, checks them with its own request (the site's check page must be a signed-in one) and keeps them
 // as the site's session in the encrypted jar; the page never sees a cookie or the password. A site signed in this way

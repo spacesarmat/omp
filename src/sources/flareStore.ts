@@ -1,5 +1,5 @@
 // The user's FlareSolverr (the fallback past Cloudflare checks when the built-in one does not pass): its address in
-// tsp.flaresolverr { url } — an address only, never cookies. Storage only, so the TV bundle's native http can read it
+// tsp.flaresolverr { url } - an address only, never cookies. Storage only, so the TV bundle's native http can read it
 // without pulling the screens in. Chromium 53 safe.
 import { isObject, loadJson, saveJson } from '../store/storage';
 import { cleanAddressText } from '../api/serverAddress';

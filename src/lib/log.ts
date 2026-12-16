@@ -1,7 +1,7 @@
 // Error log shared by the phone and the TV bundles (Chromium 53 rules: no regex `u` flag / lookbehind,
 // no AbortController, no Error subclasses). Ring buffer of LOG_MAX entries in `tsp.log`.
 // Every text is scrubbed before it is stored: no URLs beyond scheme + site kind, no IPs, hashes, magnets,
-// e-mails, secrets. Callers pass generic texts — never torrent titles.
+// e-mails, secrets. Callers pass generic texts - never torrent titles.
 import { signal } from '@preact/signals';
 import { loadJson, onStorageFailure, saveJson, isObject } from '../store/storage';
 import { APP_VERSION } from '../version';

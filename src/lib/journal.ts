@@ -174,7 +174,7 @@ export function serializeData(obj: { [k: string]: unknown }, journal: JournalEnt
     if (k !== 'v' && k !== 'h' && k !== 's') omp[k] = old[k];
   });
   // the support mark as well (fields a newer OMP may add to it included); only `until` is normalised, and only when
-  // valid — a mark this version cannot read is left as it is
+  // valid - a mark this version cannot read is left as it is
   const support = isPlainObject(old) ? sanitizeSupport(old.d) : null;
   if (support) omp.d = { ...(old as { d: { [k: string]: unknown } }).d, until: support.until };
   omp.v = JOURNAL_VERSION;

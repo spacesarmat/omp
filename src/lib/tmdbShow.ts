@@ -1,5 +1,5 @@
 // The TMDB show of a series torrent: a tracker title holds the name in several variants («Русское / English / …»);
-// TMDB finds a show by its whole name, so each variant is tried in turn — the local one first, then the original —
+// TMDB finds a show by its whole name, so each variant is tried in turn - the local one first, then the original -
 // and the short poster query last. In English the variants in Latin letters go first: TMDB matches a query against the
 // titles in the asked language (and alternative titles), so a Russian name searched in English can find only another
 // show of that name (Dark Matter 2015 for «Тёмная материя» instead of Dark Matter 2024).

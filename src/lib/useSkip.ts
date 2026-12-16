@@ -23,7 +23,7 @@ export type SkipUpdate = SkipPatch | ((prev: SkipPrefs) => SkipPatch);
 
 /**
  * Skip settings of a torrent for its card: the saved prefs, and whether the first playable file has intro / credits
- * chapters (one ffprobe per card; no ffprobe — no chapters). A null client waits (the card is not ready yet).
+ * chapters (one ffprobe per card; no ffprobe - no chapters). A null client waits (the card is not ready yet).
  * `save` applies the switches at once and puts back only the switches of that write when it fails (then rejects,
  * so the caller shows the error).
  */
