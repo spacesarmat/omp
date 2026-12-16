@@ -4,7 +4,7 @@ import { parseEpisodeRange } from '../../src/monitor/episodes';
 describe('parseEpisodeRange', () => {
   const cases: [string, ReturnType<typeof parseEpisodeRange>][] = [
     ['Трудно быть богом / Сезон: 1 / Серии: 1-8 из 10  [2026, фантастика, драма, WEBRip-AVC] от Aleksan55', { season: 1, from: 1, to: 8, total: 10 }],
-    ['Сериал / Серии 1–10 из 10 [2025]', { from: 1, to: 10, total: 10 }],
+    ['Сериал / Серии 1–10 из 10 [2025]', { from: 1, to: 10, total: 10 }], // dash-ok: a range written with a long dash by the tracker is the input under test
     ['Сериал / Серии: 1-8 из 12', { from: 1, to: 8, total: 12 }],
     ['Тёмная материя / Dark Matter (2026) WEB-DL [H.264/1080p] (сезон 2, серии 1-6 из 10) LostFilm', { season: 2, from: 1, to: 6, total: 10 }],
     ['Show.S02E01-08.1080p.WEB-DL', { season: 2, from: 1, to: 8 }],
