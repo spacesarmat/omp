@@ -6,15 +6,15 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
+## 0.30.6
+
+- [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email
+
 - "Continue watching" no longer depends on the random order TorrServer answers with: among the server marks of one show the episode that is further by season and number in the file name is picked, not whichever happened to come first. Local history still outranks a server mark: the server stores neither a time nor a duration, and a row with those zeros would simply vanish from "Continue watching"
 
 - On Azerbaijani, Armenian, Georgian, Kazakh, Kyrgyz, Tajik, Turkmen and Uzbek, the playback-stats switch in Settings no longer talks about "improving recruitment" or about "hands": it is again what it is - help improve which releases are picked. The word used for a release in each of those languages is the one the same dictionary already uses where the translation is correct
 
 - [tech] No long dashes are left in the text of the apps, the site, billing and the scripts: 2558 of them in 85 files, almost all from machine translation. `tests/i18n/dashes.test.ts` keeps it that way; the exemptions are a dash inside a regex character class, test data lines marked `dash-ok` and captured tracker pages under `fixtures`
-
-## 0.30.6-beta.1
-
-- [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email
 
 ## 0.30.5
 
