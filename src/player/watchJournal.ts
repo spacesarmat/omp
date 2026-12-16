@@ -1,5 +1,5 @@
 // TV side of the watch journal: one entry when an item starts (after the resume decision) and one when it is left
-// (next item, exit, player closed) — not on every progress tick. Shared by the HTML5 (LG) and native (Android TV)
+// (next item, exit, player closed) - not on every progress tick. Shared by the HTML5 (LG) and native (Android TV)
 // players.
 import type { JournalSrc } from '../lib/journal';
 import type { PlayItem } from './types';

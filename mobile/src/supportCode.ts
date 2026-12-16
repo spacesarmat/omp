@@ -35,7 +35,7 @@ const ascii = (s: string) => {
 };
 
 /**
- * Checks a code: the signature, then the month — the current or the next one is accepted (a code of the month just
+ * Checks a code: the signature, then the month - the current or the next one is accepted (a code of the month just
  * ended still works during the grace days); an older one has expired, a later one does not fit.
  * `publicKey`: raw 32 bytes, base64url (tests pass their own).
  */

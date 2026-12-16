@@ -18,7 +18,7 @@ function listedFiles(tor: AudiobookTorrentInput): TorrentFile[] {
 
 /**
  * An audiobook: category «audiobook», or every playable file is audio (mp3, m4b, …).
- * An empty file list is not enough — the category has to say so.
+ * An empty file list is not enough - the category has to say so.
  */
 export function isAudiobookTorrent(tor: AudiobookTorrentInput | null | undefined): boolean {
   if (!tor) return false;

@@ -186,7 +186,7 @@ export interface PhonePlayEnd {
 
 /**
  * «Смотреть на телефоне», by «Плеер для видео» (phonePlayer): «Встроенный» plays the torrent's playable files in 2160
- * Player's screen inside OMP, «2160 Player (приложение)» in the installed app — both from the saved position, and where
+ * Player's screen inside OMP, «2160 Player (приложение)» in the installed app - both from the saved position, and where
  * the user stopped is saved like the built-in players' progress. «Выбор Android», an app without the embedded screen
  * or a missing 2160 Player app: the stream goes to the system chooser. Rejects when no player could be opened.
  */

@@ -1,6 +1,6 @@
 // The visible Cloudflare check (spec §3): when a site whose «Обходить проверку Cloudflare» is on answers with a check
-// that needs a person (code 'cloudflare-interactive'), the platform's checker shows the site — a sheet on the phone
-// («Подтвердите, что вы не робот»), a dialog under the remote on Android TV with «Пройти на телефоне» — and the search
+// that needs a person (code 'cloudflare-interactive'), the platform's checker shows the site - a sheet on the phone
+// («Подтвердите, что вы не робот»), a dialog under the remote on Android TV with «Пройти на телефоне» - and the search
 // is run again once it is passed. The cookies never reach the page: the native side stores them (or, for the TV, the
 // phone sends them to the TV over the pairing channel). All the Russian copy of the check lives here; the native dialog
 // gets it as parameters. Shared by the phone and the TV bundles: Chromium 53 rules, no platform imports.

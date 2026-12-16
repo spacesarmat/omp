@@ -141,7 +141,7 @@ export const ADMIN_BTN = {
   user: 'Как пользователь',
 };
 
-/** User pad — no admin entry so admins can test the subscriber flow as-is. `lang` picks the labels. */
+/** User pad - no admin entry so admins can test the subscriber flow as-is. `lang` picks the labels. */
 export function mainKeyboard(lang) {
   return {
     keyboard: [
@@ -1281,10 +1281,10 @@ function grantTarget(state, who) {
 }
 
 /**
- * @param awaiting — { kind: 'promo'|'admin_find'|'admin_grant'|'admin_promo'|'support' } | null
- * @param pad — 'user' | 'admin' | null — keyboard mode for this chat (admins only; users always 'user')
- * @param replyTo — Telegram message id this update replies to
- * @param info — optional (codeId) → { name, lastSeenAt } from the device registry
+ * @param awaiting - { kind: 'promo'|'admin_find'|'admin_grant'|'admin_promo'|'support' } | null
+ * @param pad - 'user' | 'admin' | null - keyboard mode for this chat (admins only; users always 'user')
+ * @param replyTo - Telegram message id this update replies to
+ * @param info - optional (codeId) → { name, lastSeenAt } from the device registry
  * @returns {{ state, messages: { chatId, text, keyboard?, inline?, await?, parseMode?, supportNotify? }[], pad: 'user'|'admin' }}
  */
 export function botReply(state, { chatId, text, now, awaiting, replyTo, from, pad, info }) {

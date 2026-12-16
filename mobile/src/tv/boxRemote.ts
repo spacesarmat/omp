@@ -247,9 +247,9 @@ export function createBoxNative(plugin: BoxPlugin | null): BoxNative {
 }
 
 /**
- * off — the switch is off; idle — on, not connected; connecting; code — the TV shows a pairing code; confirm — adb is
- * connecting and the TV may ask «Разрешить отладку?»; adbHelp — nothing answers, network debugging must be turned on;
- * connected; error — [boxError] says why.
+ * off - the switch is off; idle - on, not connected; connecting; code - the TV shows a pairing code; confirm - adb is
+ * connecting and the TV may ask «Разрешить отладку?»; adbHelp - nothing answers, network debugging must be turned on;
+ * connected; error - [boxError] says why.
  */
 export type BoxState = 'off' | 'idle' | 'connecting' | 'code' | 'confirm' | 'adbHelp' | 'connected' | 'error';
 

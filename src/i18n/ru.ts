@@ -1761,7 +1761,7 @@ export const ru = {
   },
   connect: {
     enterAddress: 'Введите адрес сервера',
-    /** The server did not answer: «Не удалось подключиться к 192.168.1.191:8090 — проверьте адрес и порт». */
+    /** The server did not answer: «Не удалось подключиться к 192.168.1.191:8090 - проверьте адрес и порт». */
     unreachable: 'Не удалось подключиться к {host} - проверьте адрес и порт',
     unreachableWhy: 'Не удалось подключиться к {host}: {error}',
     /** https: the handshake failed on the server's certificate (Android tells it; a self-signed one before it is trusted). */
@@ -2625,7 +2625,7 @@ export const ru = {
     foundTvs: 'Телевизоры в сети',
     /** While the shared scan has not found a TV yet: stands in for the empty list. */
     foundTvsSearching: 'Ищу…',
-    /** A saved TV that does not answer: «LG OLED55… не отвечает — включите ТВ» with «Повторить». */
+    /** A saved TV that does not answer: «LG OLED55… не отвечает - включите ТВ» with «Повторить». */
     noAnswerTv: '{name} не отвечает - включите ТВ',
     /** The header switcher of several saved TVs. */
     switchTv: 'Сменить телевизор',

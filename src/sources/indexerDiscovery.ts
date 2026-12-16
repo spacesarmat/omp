@@ -1,5 +1,5 @@
 // Where Jackett / Prowlarr connections come from besides typing them: the Torznab addresses (and keys) in the
-// TorrServer settings, and a scan of the device's /24 on 9117 (Jackett) and 9696 (Prowlarr) — the TCP part is native
+// TorrServer settings, and a scan of the device's /24 on 9117 (Jackett) and 9696 (Prowlarr) - the TCP part is native
 // (OmpNative.scanLan: those two ports only, short timeouts, bounded concurrency), the identification an HTTP probe here.
 // The automatic scan runs at most once a day; a tap scans any time. Found addresses (never keys) are kept in
 // tsp.indexerScan. Chromium 53 safe.

@@ -289,7 +289,7 @@ export function queuedCrashReports(): CrashReport[] {
   return readQueue();
 }
 
-/** Local history that survives a successful upload — the device export uses this so online reports are never lost. */
+/** Local history that survives a successful upload - the device export uses this so online reports are never lost. */
 export function recentCrashReports(): CrashReport[] {
   const raw = loadJson<unknown>(RECENT, [], Array.isArray);
   return (Array.isArray(raw) ? raw : []).filter((r) => isObject(r) && typeof r.message === 'string') as CrashReport[];

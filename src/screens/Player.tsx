@@ -354,7 +354,7 @@ export function PlayerScreen({ queue, index: startIndex, startAt, from, seasonNe
     setControls(true);
     hider.arm();
   };
-  // (re)start of playback — incl. after phone commands or the end of buffering — re-arms the hide timer
+  // (re)start of playback - incl. after phone commands or the end of buffering - re-arms the hide timer
   useEffect(() => {
     if (!vs.paused && !vs.buffering && vs.played && !blocked) hider.arm();
     else hider.cancel();

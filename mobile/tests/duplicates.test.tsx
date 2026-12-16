@@ -1,4 +1,4 @@
-// Several releases of one thing — information only: the season's releases on the series screen, a toast after an
+// Several releases of one thing - information only: the season's releases on the series screen, a toast after an
 // add; nothing is deleted from here.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from 'preact';

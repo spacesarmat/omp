@@ -133,7 +133,7 @@ export async function applySupportCode(text: string, now: number = Date.now()): 
 }
 
 /**
- * «Спасибо! Просьбы о поддержке скрыты до 30 ноября на телефоне и телевизорах.» — the TVs are promised only once the
+ * «Спасибо! Просьбы о поддержке скрыты до 30 ноября на телефоне и телевизорах.» - the TVs are promised only once the
  * server has the mark (`shared`).
  */
 export function supportThanks(until: number, shared: boolean): string {

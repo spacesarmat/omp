@@ -144,7 +144,7 @@ export function applyRemoteKey(d: unknown): void {
   const code = KEY_CODES[name];
   if (code === undefined) return;
   const handled = sendKey(code);
-  // Back at the library root: no screen takes it, so the app closes — as the box remote's Back does there
+  // Back at the library root: no screen takes it, so the app closes - as the box remote's Back does there
   if (!handled && code === BACK_KEY) {
     const p = nativePlugin();
     if (p && p.appBack) p.appBack().catch(() => undefined);

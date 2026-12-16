@@ -44,7 +44,7 @@ export interface LanScanDeps {
   discover: typeof discover;
   /**
    * Native multithread TCP scan of the phone's /24 (Android). Resolves to hits, `null` without Wi‑Fi,
-   * or rejects when the plugin is missing — then JS `discover` is used.
+   * or rejects when the plugin is missing - then JS `discover` is used.
    */
   tcpScan?: (ports: number[]) => Promise<TcpLanHit[] | null>;
   probe?: Probe;
@@ -108,7 +108,7 @@ export async function scanLan(
         return out;
       }
     } catch {
-      /* no native plugin — JS discover below */
+      /* no native plugin - JS discover below */
     }
   }
   const ip = await d.localIp().catch(() => null);

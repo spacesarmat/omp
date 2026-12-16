@@ -241,7 +241,7 @@ export function sameDub(a: string | undefined | null, b: string | undefined | nu
 const CODEC_WORD = /^(?:aac|he|lc|ac3|eac3|ec3|e|ac|dts|hd|ma|es|x|truehd|thd|mlp|flac|alac|opus|mp3|mp2|mpeg|lpcm|pcm|pcm_[a-z0-9_]+|vorbis|atmos|dd|ddp|dd\+|wma|wmapro|amr|subrip|srt|ass|ssa|pgs|hdmv_pgs_subtitle|sup|vobsub|dvd_subtitle|dvdsub|dvb_subtitle|dvb_sub|dvbsub|dvb_teletext|webvtt|vtt|tx3g|mov_text|text|eia_608|cc|mono|stereo|surround|\d\.\d|\d+ch|\d+(?:k|kbps)|\d+(?:hz|khz)|\d+bit)$/;
 
 /**
- * The text is only codec / format names (and channels): «SUBRIP», «PCM_S16LE 2.0», «AC3 5.1», «DTS-HD MA» — no dub.
+ * The text is only codec / format names (and channels): «SUBRIP», «PCM_S16LE 2.0», «AC3 5.1», «DTS-HD MA» - no dub.
  * Such a text is never stored as a dub or subtitle title nor offered on the series screen.
  */
 export function isCodecLabel(s: string | undefined | null): boolean {

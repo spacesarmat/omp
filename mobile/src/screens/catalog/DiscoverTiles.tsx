@@ -80,7 +80,7 @@ export function DiscPoster({ x, owned }: { x: CatalogTitle; owned: boolean }) {
 }
 
 /**
- * The tile title: the list's one, or — when that is in a script a Russian or English user cannot read —
+ * The tile title: the list's one, or - when that is in a script a Russian or English user cannot read -
  * the card's English translation once known.
  */
 export function TileTitle({ x }: { x: CatalogTitle }) {

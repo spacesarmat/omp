@@ -38,7 +38,7 @@ export function filterForSubscription(sub: Subscription, list: SourceResult[]): 
 }
 
 /**
- * Seen keys of a result: `h:<infohash>` when known, and always `t:<normalized title>:<size bucket>` — a release seen
+ * Seen keys of a result: `h:<infohash>` when known, and always `t:<normalized title>:<size bucket>` - a release seen
  * with its hash on one site is still recognized on a site that gives no hash.
  */
 export function resultKeys(r: SourceResult): string[] {

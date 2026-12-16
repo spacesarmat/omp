@@ -19,11 +19,11 @@ export interface InfoPanel {
   /** «HEVC · 3832×1600». */
   chip: string;
   tiles: InfoTile[];
-  /** «AC3 5.1»; «—» when unknown. */
+  /** «AC3 5.1»; «-» when unknown. */
   sound: string;
   /** How full the buffer bar is, 0..1. */
   bufferFill: number;
-  /** «522 МБ · 17 с»; «—» when unknown. */
+  /** «522 МБ · 17 с»; «-» when unknown. */
   buffer: string;
 }
 

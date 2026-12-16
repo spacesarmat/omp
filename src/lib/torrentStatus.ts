@@ -47,7 +47,7 @@ export function swarmActive(stat: number | undefined): boolean {
 
 /**
  * Seeds line of a library card. Active: «подключено: N сидов · M пиров» from TorrServer.
- * Idle: the tracker count saved at add time («44 сида (трекер)»), or «—» when that was never saved.
+ * Idle: the tracker count saved at add time («44 сида (трекер)»), or «-» when that was never saved.
  */
 export function swarmText(tor: { stat?: number; connected_seeders?: number; active_peers?: number; data?: string }): string {
   if (swarmActive(tor.stat)) {

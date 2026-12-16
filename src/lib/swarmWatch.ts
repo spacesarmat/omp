@@ -1,5 +1,5 @@
 // Live swarm numbers for a screen that is open, and the shared dead-release streak.
-// list() only — get() would wake an idle torrent. Polling stops when the screen is hidden or gone.
+// list() only - get() would wake an idle torrent. Polling stops when the screen is hidden or gone.
 // Chromium 53 safe: no Object.values/entries, no AbortController.
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';

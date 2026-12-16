@@ -143,7 +143,7 @@ describe('deviceFor', () => {
   });
 });
 
-describe('mergeDevices — brands', () => {
+describe('mergeDevices - brands', () => {
   it('tags Xiaomi from the cast model and Sber/Yandex from the OMP name', () => {
     const list = mergeDevices(
       {

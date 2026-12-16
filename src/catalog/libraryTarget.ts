@@ -1,4 +1,4 @@
-// «Open in library»: which library screen holds a TMDB title — its series screen (on the newest season the library
+// «Open in library»: which library screen holds a TMDB title - its series screen (on the newest season the library
 // has) or the torrent of a film. Shared by the TV card, the phone card and the filmography.
 import type { Torrent } from '../api/types';
 import { findGroup, seriesKey } from '../lib/seriesGroups';

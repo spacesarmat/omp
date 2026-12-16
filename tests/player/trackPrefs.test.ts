@@ -78,7 +78,7 @@ describe('series dub', () => {
     expect(seriesSubFromChoice('x0', emb, ext)).toEqual({ l: 'rus.forced', g: 'ru' });
   });
 
-  it('native start options: the same order as LG — series dub, torrent choice, series language, settings', () => {
+  it('native start options: the same order as LG - series dub, torrent choice, series language, settings', () => {
     expect(nativeTrackStart(null, null, settings)).toEqual(settings);
     expect(nativeTrackStart({ at: 1, l: 'LostFilm', g: 'ru', s: { l: 'Signs', g: 'ru' } }, null, { ...settings, audioLang: 'en' })).toEqual({
       audioLang: 'ru', subLang: 'ru', subtitlesOn: true,

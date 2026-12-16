@@ -10,6 +10,8 @@ The English translation covers the latest versions only; the full history (in Ru
 
 - On Azerbaijani, Armenian, Georgian, Kazakh, Kyrgyz, Tajik, Turkmen and Uzbek, the playback-stats switch in Settings no longer talks about "improving recruitment" or about "hands": it is again what it is - help improve which releases are picked. The word used for a release in each of those languages is the one the same dictionary already uses where the translation is correct
 
+- [tech] No long dashes are left in the text of the apps, the site, billing and the scripts: 2558 of them in 85 files, almost all from machine translation. `tests/i18n/dashes.test.ts` keeps it that way; the exemptions are a dash inside a regex character class, test data lines marked `dash-ok` and captured tracker pages under `fixtures`
+
 ## 0.30.6-beta.1
 
 - [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email
