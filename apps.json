@@ -7,18 +7,18 @@
       "manifestUrl": "https://raw.githubusercontent.com/spacesarmat/omp/gh-pages/com.spacesarmat.torrplayer.manifest.json",
       "manifest": {
         "id": "com.spacesarmat.torrplayer",
-        "version": "0.30.5",
+        "version": "0.30.6",
         "type": "web",
         "title": "OMP",
         "appDescription": "Open Movie Player - media player for your own TorrServer",
         "iconUri": "https://raw.githubusercontent.com/spacesarmat/omp/main/webos/largeIcon.png",
         "sourceUrl": "https://github.com/spacesarmat/omp",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.5/OMP-0.30.5-webOS.ipk",
+        "ipkUrl": "https://github.com/spacesarmat/omp/releases/download/v0.30.6/OMP-0.30.6-webOS.ipk",
         "ipkHash": {
-          "sha256": "6e25892898ea5898d0e705700be34500ea9c727bc4cc09cd04e3eb93ff0db95b"
+          "sha256": "91c20c411fba7441f9c7c1c9978210ab33a0af0de82bee0f9045143e57d554ca"
         },
-        "ipkSize": 1260012
+        "ipkSize": 1264596
       },
       "pool": "main",
       "shortDescription": "Open Movie Player - media player for your own TorrServer",
