@@ -313,4 +313,21 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(2);
   });
+  it('keeps a mark of a later file when no name carries an episode number', () => {
+    // both files rank -1, so only the file order tells them apart: finishing file 1 must not hide file 4
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/Season 01/part one.mkv', length: 1 },
+        { id: 4, path: 'Show/Season 01/part four.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 4, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(4);
+  });
 });

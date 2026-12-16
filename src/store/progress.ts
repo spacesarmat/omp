@@ -299,16 +299,19 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
   // The newest episode this device finished. A mark of an earlier file is not a way back into the show: after
   // «mark watched» on a card built from a mark, the next-older mark of the same torrent would otherwise take
-  // its place and the row would step backward.
-  const doneRank: { [h: string]: number } = {};
+  // its place and the row would step backward. Compared like `better`, because a name with no episode number
+  // ranks -1 on both sides, and there the file order is all that tells the later file from the earlier one.
+  const done: { [h: string]: { rank: number; fileIndex: number } } = {};
   Object.keys(local).forEach((k) => {
     const sep = k.lastIndexOf(':');
     const hash = k.slice(0, sep);
     const t = byHash[hash];
     const p = local[k];
     if (!t || !p || !(p.duration > 0) || p.time < 1 || p.open || ratio(p) < WATCHED_RATIO) return;
-    const r = rankOf(t, +k.slice(sep + 1));
-    if (doneRank[hash] === undefined || r > doneRank[hash]) doneRank[hash] = r;
+    const cand = { rank: rankOf(t, +k.slice(sep + 1)), fileIndex: +k.slice(sep + 1) };
+    const cur = done[hash];
+    if (cur && !better(cand, cur)) return;
+    done[hash] = cand;
   });
   const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
   serverViewed.value.forEach((e) => {
@@ -318,8 +321,8 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     if (local[key(e.hash, e.file_index)]) return;
     const cur = best[e.hash];
     const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
-    const done = doneRank[e.hash];
-    if (done !== undefined && cand.rank <= done) return;
+    const d = done[e.hash];
+    if (d && !better(cand, d)) return;
     if (cur && !better(cand, cur)) return;
     best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };
   });
