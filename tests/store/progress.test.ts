@@ -330,4 +330,24 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(4);
   });
+  it('does not offer a second copy of an episode that is already finished', () => {
+    // file 9 names the same episode as the finished file 1: a larger file number is not a later episode
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E01.Director.mkv', length: 1 },
+        { id: 10, path: 'Show.S01E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+    serverViewed.value = [{ hash: H, file_index: 10, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(10);
+  });
 });

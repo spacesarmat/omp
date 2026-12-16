@@ -322,7 +322,14 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     const cur = best[e.hash];
     const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
     const d = done[e.hash];
-    if (d && !better(cand, d)) return;
+    if (d) {
+      // Both names carry an episode: an equal episode is already finished, whatever the file number says.
+      // Neither does: the file order is the only thing that tells the later file from the earlier one.
+      // One of them known: nothing to compare, and the mark names a different, identifiable episode.
+      const bothKnown = cand.rank >= 0 && d.rank >= 0;
+      const bothUnknown = cand.rank < 0 && d.rank < 0;
+      if (bothKnown ? cand.rank <= d.rank : bothUnknown ? cand.fileIndex <= d.fileIndex : false) return;
+    }
     if (cur && !better(cand, cur)) return;
     best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };
   });
