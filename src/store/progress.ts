@@ -293,7 +293,9 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     // without a season; the folder season comes from parseEpisode. Without this a pack of two seasons would rank
     // S01E05 above S02E01.
     const season = e.season === null ? parseEpisode(path).season : e.season;
-    return (season === null ? 0 : season) * 1000 + (last ? e.episodes[e.episodes.length - 1] : e.episodes[0]);
+    // the highest number, not the last listed one: a name like «S01E02E01» keeps the order the tracker wrote
+    const top = e.episodes.reduce((a, b) => (b > a ? b : a), e.episodes[0]);
+    return (season === null ? 0 : season) * 1000 + (last ? top : e.episodes[0]);
   };
   const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
     a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;

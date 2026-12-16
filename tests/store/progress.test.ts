@@ -367,4 +367,19 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(9);
   });
+  it('takes the highest episode of a combined name, not the last written one', () => {
+    // «S01E02E01» holds E02 and E01 in the order the tracker wrote them: finishing it must not reopen E02
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E02E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+  });
 });
