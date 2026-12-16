@@ -85,6 +85,37 @@ describe('continueCards', () => {
     );
     expect(cards).toHaveLength(0);
   });
+
+  it('gives a card to a TorrServer mark that names a position but no length', () => {
+    const cards = continueCards([watch({ hash: 'h', fileIndex: 2, time: 900, duration: 0, updated: 0 })], { h: files.h }, NOW);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].kind).toBe('resume');
+    expect(cards[0].code).toBe('S01E04');
+    expect(cards[0].time).toBe(900);
+    expect(cards[0].duration).toBe(0);
+    expect(cards[0].updated).toBe(0);
+  });
+
+  it('does not invent a card for a mark without a position', () => {
+    expect(continueCards([watch({ hash: 'h', fileIndex: 2, time: 0, duration: 0, updated: 0 })], { h: files.h }, NOW)).toHaveLength(0);
+  });
+
+  it('keeps a mark after thirty days, because it carries no time of its own', () => {
+    const cards = continueCards([watch({ hash: 'h', fileIndex: 2, time: 900, duration: 0, updated: 0 })], { h: files.h }, NOW + 400 * DAY);
+    expect(cards).toHaveLength(1);
+  });
+
+  it('still puts a stamped local watch before a mark', () => {
+    const cards = continueCards(
+      [
+        watch({ hash: 'h', fileIndex: 2, time: 900, duration: 0, updated: 0, showKey: 'marked' }),
+        watch({ hash: 'g', fileIndex: 1, time: 600, duration: 2400, updated: NOW - 3600_000, showKey: 'local' }),
+      ],
+      { h: files.h, g: files.h },
+      NOW,
+    );
+    expect(cards.map((c) => c.showKey)).toEqual(['local', 'marked']);
+  });
 });
 
 describe('isLocalWatch', () => {

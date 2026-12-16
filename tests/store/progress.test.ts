@@ -276,4 +276,132 @@ describe('progress store', () => {
     expect(r).toHaveLength(1);
     expect(r[0].fileIndex).toBe(2);
   });
+  it('does not step back to an older mark once the newer episode is finished', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S01E03.mkv', length: 1 },
+        { id: 2, path: 'Show/S01E04.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    expect(continueWatching(list)[0].fileIndex).toBe(2);
+    markWatched(H, 2);
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+  });
+  it('still takes a mark of an episode after the finished one', () => {
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/S01E03.mkv', length: 1 },
+        { id: 2, path: 'Show/S01E04.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [
+      { hash: H, file_index: 1, timecode: 400 },
+      { hash: H, file_index: 2, timecode: 300 },
+    ];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(2);
+  });
+  it('keeps a mark of a later file when no name carries an episode number', () => {
+    // both files rank -1, so only the file order tells them apart: finishing file 1 must not hide file 4
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/Season 01/part one.mkv', length: 1 },
+        { id: 4, path: 'Show/Season 01/part four.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 4, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(4);
+  });
+  it('does not offer a second copy of an episode that is already finished', () => {
+    // file 9 names the same episode as the finished file 1: a larger file number is not a later episode
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E01.Director.mkv', length: 1 },
+        { id: 10, path: 'Show.S01E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+    serverViewed.value = [{ hash: H, file_index: 10, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(10);
+  });
+  it('keeps a combined file that holds an unfinished episode', () => {
+    // rankOf orders by the first episode, so E01-E02 would look finished after E01: its last episode is not
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E01-E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(9);
+  });
+  it('takes the highest episode of a combined name, not the last written one', () => {
+    // «S01E02E01» holds E02 and E01 in the order the tracker wrote them: finishing it must not reopen E02
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show.S01E02E01.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E02.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 1);
+    serverViewed.value = [{ hash: H, file_index: 9, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+  });
+  it('keeps both kinds of finished file in mind at once', () => {
+    // a named E09 must not forget that the unnamed part four was also finished: part one stays suppressed,
+    // and a later unnamed part would still get its card
+    const list = [{
+      hash: H,
+      title: 'A',
+      stat: 5,
+      file_stats: [
+        { id: 1, path: 'Show/Season 01/part one.mkv', length: 1 },
+        { id: 4, path: 'Show/Season 01/part four.mkv', length: 1 },
+        { id: 9, path: 'Show.S01E09.mkv', length: 1 },
+      ],
+    }] as unknown as Torrent[];
+    markWatched(H, 4);
+    markWatched(H, 9);
+    serverViewed.value = [{ hash: H, file_index: 1, timecode: 300 }];
+    expect(continueWatching(list).some((e) => e.torrent.hash === H)).toBe(false);
+    serverViewed.value = [{ hash: H, file_index: 7, timecode: 300 }];
+    const r = continueWatching(list);
+    expect(r).toHaveLength(1);
+    expect(r[0].fileIndex).toBe(7);
+  });
 });

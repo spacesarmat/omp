@@ -6,6 +6,8 @@ The English translation covers the latest versions only; the full history (in Ru
 
 ## Unreleased
 
+- [phone] "Continue watching" on the phone now also shows the shows watched only on the TV: a TorrServer mark gets a card with its episode and position, although it stores neither a duration nor a time. Such a row used to vanish from the row silently, so the way back into an episode existed only on the device that played it
+
 ## 0.30.6
 
 - [phone] The account can now be deleted inside the app: Settings → Account → "Delete account", with a confirmation. Gone are the account, its subscriptions, the codes of bound devices, tokens, synced positions and the support thread; playback positions on the phone and on your TorrServer stay, and payment details are kept for five years as accounting requires, de-personalized after the deletion. Before this a person had to write to the bot or by email

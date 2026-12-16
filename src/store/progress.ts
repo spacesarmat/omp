@@ -277,7 +277,7 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
   // order the server happened to return. Local rows still come first: a server mark carries neither a timestamp
   // nor a duration, and continueCards drops a row with `updated = 0` (src/lib/phoneContinue.ts:103), so replacing
   // a local row with a server one would delete the card instead of moving it forward.
-  const rankOf = (t: Torrent, idx: number): number => {
+  const rankOf = (t: Torrent, idx: number, last = false): number => {
     const files = torrentFiles(t);
     let path = '';
     for (let i = 0; i < files.length; i++) {
@@ -293,10 +293,35 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     // without a season; the folder season comes from parseEpisode. Without this a pack of two seasons would rank
     // S01E05 above S02E01.
     const season = e.season === null ? parseEpisode(path).season : e.season;
-    return (season === null ? 0 : season) * 1000 + e.episodes[0];
+    // the highest number, not the last listed one: a name like «S01E02E01» keeps the order the tracker wrote
+    const top = e.episodes.reduce((a, b) => (b > a ? b : a), e.episodes[0]);
+    return (season === null ? 0 : season) * 1000 + (last ? top : e.episodes[0]);
   };
   const better = (a: { rank: number; fileIndex: number }, b: { rank: number; fileIndex: number }): boolean =>
     a.rank !== b.rank ? a.rank > b.rank : a.fileIndex > b.fileIndex;
+  // The furthest episode this device finished. A mark of an earlier file is not a way back into the show: after
+  // «mark watched» on a card built from a mark, the next-older mark of the same torrent would otherwise take its
+  // place and the row would step backward. The last episode of the name counts, not only the first: a combined
+  // «S01E01-E02» finishes E02 too, and a mark of that combined file is still ahead of a finished plain E01.
+  // Where no name carries a number, the file order is all that tells the later file from the earlier one.
+  // The furthest episode this device finished, kept in two buckets: the highest reach of the names that carry an
+  // episode number, and the highest file number of the names that do not. One finished file cannot stand for the
+  // other kind - a named E09 says nothing about which unnamed part file was last.
+  const done: { [h: string]: { known: number; unknownIdx: number } } = {};
+  Object.keys(local).forEach((k) => {
+    const sep = k.lastIndexOf(':');
+    const hash = k.slice(0, sep);
+    const t = byHash[hash];
+    const p = local[k];
+    if (!t || !p || !(p.duration > 0) || p.time < 1 || p.open || ratio(p) < WATCHED_RATIO) return;
+    const idx = +k.slice(sep + 1);
+    const rank = rankOf(t, idx);
+    const d = done[hash] || (done[hash] = { known: -1, unknownIdx: -1 });
+    if (rank >= 0) {
+      const reach = rankOf(t, idx, true);
+      if (reach > d.known) d.known = reach;
+    } else if (idx > d.unknownIdx) d.unknownIdx = idx;
+  });
   const best: { [h: string]: { fileIndex: number; timecode: number; rank: number } } = {};
   serverViewed.value.forEach((e) => {
     const t = byHash[e.hash];
@@ -304,7 +329,14 @@ export function continueWatching(list: Torrent[], limit = 10): { torrent: Torren
     if (typeof e.timecode !== 'number' || e.timecode < MIN_RESUME) return;
     if (local[key(e.hash, e.file_index)]) return;
     const cur = best[e.hash];
-    const cand = { rank: rankOf(t, e.file_index), fileIndex: e.file_index };
+    const cand = { rank: rankOf(t, e.file_index), reach: rankOf(t, e.file_index, true), fileIndex: e.file_index };
+    const d = done[e.hash];
+    if (d) {
+      // The mark is compared with the bucket of its own kind: an episode number against the furthest finished
+      // number, a name without one against the highest finished file number. Nothing finished of that kind
+      // cannot hide the card.
+      if (cand.rank >= 0 ? d.known >= 0 && cand.reach <= d.known : d.unknownIdx >= 0 && cand.fileIndex <= d.unknownIdx) return;
+    }
     if (cur && !better(cand, cur)) return;
     best[e.hash] = { fileIndex: e.file_index, timecode: e.timecode, rank: cand.rank };
   });

@@ -100,10 +100,15 @@ export function continueCards(
   sorted.forEach((w) => {
     const key = w.showKey || w.hash;
     if (seen[key]) return;
-    if (!(w.updated > 0) || now - w.updated > CONTINUE_STALE_MS) return;
+    // A TorrServer mark carries a position but neither a length nor a time: for a show watched on the TV without
+    // the journal it is the only record there is, so it gets a card and never ages out. Anything else needs a stamp.
+    const mark = !(w.duration > 0) && w.time >= 1;
+    if (!(w.updated > 0)) {
+      if (!mark) return;
+    } else if (now - w.updated > CONTINUE_STALE_MS) return;
     const files = filesByHash[w.showKey] || filesByHash[w.hash] || [];
     const ratio = ratioOf(w);
-    const resume = w.open ? ratio >= MIN_RATIO && ratio < 1 : ratio >= MIN_RATIO && ratio < DONE_RATIO;
+    const resume = mark || (w.open ? ratio >= MIN_RATIO && ratio < 1 : ratio >= MIN_RATIO && ratio < DONE_RATIO);
     if (resume) {
       seen[key] = true;
       const file = files.filter((f) => f.id === w.fileIndex && (!f.hash || f.hash === w.hash))[0]
