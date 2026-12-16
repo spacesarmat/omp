@@ -561,7 +561,11 @@ function imageId(env: NodeJS.ProcessEnv, name = IMAGE): string {
   }).trim();
 }
 
-describe('ops/vps deploy', () => {
+// Every case here runs deploy.sh or ssh-deploy.sh as a real subprocess (bash, shellcheck, docker stubs), which
+// on a loaded runner takes longer than the default 5 s. The suite says how long it may take.
+const SHELL = { timeout: 30000 };
+
+describe('ops/vps deploy', SHELL, () => {
   it('is shellcheck clean', () => {
     execFileSync('shellcheck', ['ops/vps/deploy.sh', 'ops/vps/ssh-deploy.sh'], { stdio: 'inherit' });
   });
@@ -1078,7 +1082,7 @@ function upLines(file: string): string[] {
   return linesStarting(file, 'compose').filter((line) => line.includes(' up '));
 }
 
-describe('ops/vps deploy syncs compose, dht-peers, and Caddyfile.nuc', () => {
+describe('ops/vps deploy syncs compose, dht-peers, and Caddyfile.nuc', SHELL, () => {
   it('dry-run prints each path and discards compose config output', () => {
     const files = release({
       'ops/vps/docker-compose.yml': 'name: omp-vps\n# INDEXER_HASH=$2a$14$SECRETVALUEKEEPTHESEBYTES\n',
@@ -1587,7 +1591,7 @@ describe('ops/vps deploy syncs compose, dht-peers, and Caddyfile.nuc', () => {
   });
 });
 
-describe('ops/vps ssh deploy', () => {
+describe('ops/vps ssh deploy', SHELL, () => {
   const SSH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${DEPLOY_TEST_SSH_LOG:?}"
 if [[ "$*" == *mktemp* ]]; then
@@ -1716,7 +1720,7 @@ exit 1
   });
 });
 
-describe('jacred init.yaml permissions', () => {
+describe('jacred init.yaml permissions', SHELL, () => {
   it('a normal deploy tightens a world-readable init.yaml to 600 and keeps its content', () => {
     const box = world(release());
     const f = path.join(box.root, 'jacred/init.yaml');

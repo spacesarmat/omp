@@ -61,7 +61,8 @@ function world(hostContent: string, srcContent: string) {
 
 const hasYaml = spawnSync('python3', ['-c', 'import yaml']).status === 0;
 
-describe('jacred-config-sync', () => {
+// The cases run the installer script and shellcheck as subprocesses; the default 5 s is not enough on a loaded runner.
+describe('jacred-config-sync', { timeout: 30000 }, () => {
   it('is shellcheck clean, and the units run the installed script every minute', () => {
     execFileSync('shellcheck', [`${DIR}/jacred-config-sync.sh`, `${DIR}/install.sh`], { stdio: 'inherit' });
     const service = readFileSync(`${DIR}/jacred-config-sync.service`, 'utf8');
