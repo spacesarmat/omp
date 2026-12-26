@@ -34,7 +34,7 @@ function localInfo(handle: ServerHandle, installed: boolean, platformPin?: strin
     supported: true,
     running: handle.status === 'ready',
     binary: installed ? 'ready' : 'missing',
-    pinVersion: 'MatriX.152',
+    pinVersion: 'MatriX.153',
     ip: '127.0.0.1',
     error: handle.error,
   };
